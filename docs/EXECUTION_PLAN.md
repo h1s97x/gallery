@@ -6,6 +6,7 @@
 - [x] 建立 Gradle 工程骨架（AGP 9.4.1 / Gradle 9.8.2 / Kotlin 2.4.21，minSdk 26 / targetSdk 36）
 - [x] 接入共享设计系统 `zenkit-common`（`-PzenkitCommonPath` 组合构建，不修改共享库）
 - [x] 接入 ZenKit v1 统一应用图标（`gallery` 前景 / 背景层 + `mipmap-anydpi-v26/ic_launcher.xml` + 传统密度兜底）
+- [x] 对齐 ZenKit v2 图标规范：补齐 API 33+ 主题图标单色层 `<monochrome>`，冷启动窗口底色随深浅色切换（`Theme.ZenKitGallery.windowBackground`）
 - [x] 编写中文 README、执行计划与 CHANGELOG
 
 ## P1 — Domain（纯 Kotlin，JVM 单测覆盖）
@@ -49,9 +50,9 @@
 
 - [x] domain 与 ViewModel 单元测试共 69 个全部通过
 - [x] `assembleDebug` 构建成功（`app/build/outputs/apk/debug/app-debug.apk`）
-- [x] APK 校验：无 `INTERNET` 权限、仅声明的媒体读取权限、应用名「相册」、图标资源就位
+- [x] APK 校验：无 `INTERNET` 权限、仅声明的媒体读取权限、应用名「相册」、图标资源就位（`aapt2 dump xmltree` 确认两套自适应图标含 `<monochrome>` 且单色层 PNG 已打包；`dump resources` 确认 `gallery_window_background` 默认 `#E3E4E6` / `night` `#1E1E20` 且被 `Theme.ZenKitGallery` 的 `windowBackground` 引用）
 - [x] 在 API 36 模拟器上 `adb install` 成功
-- [ ] 模拟器逐屏视觉与交互核验（已完成 API 36 模拟器截图：权限页浅色、时间线深浅色、收藏空状态深色、相册页浅色、相册详情浅色、查看器静态浅色；未完成：查看器交互与视频页、多选、网格密度菜单、相册 / 查看器 / 权限页深色、各转场动画、多日分组头。共用模拟器被并行会话频繁抢占前台，按要求以代码自查 + 单测 + 构建收尾，其余留待统一验收补测）
+- [ ] 模拟器逐屏视觉与交互核验（第一轮截图：权限页浅色、时间线深浅色、收藏空状态深色、相册页浅色、相册详情浅色、查看器静态浅色；补齐轮共享模拟器锁 `.locks/emulator` 被另一会话自 23:46 起持续占用、排队约 2 小时（23:46–01:45）未获取，未再插手模拟器，也未新建 AVD。未验项：查看器收藏 / 信息面板 / 缩放 / 翻页 / 视频页、多选、网格密度菜单、各页面深色与权限拒绝态、浅色空状态、各转场动效过程、多日分组头、单色层与启动窗口底色实机渲染，清单见 `TODO.md`「设备实测」）
 - [ ] 真机核验（不同国产 ROM 的媒体库差异、旧版本系统）
 
 ## P5 — Release（未在本版范围）

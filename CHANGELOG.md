@@ -25,6 +25,8 @@ The format is based on Keep a Changelog.
 - 视觉升级：`GalleryPalette` 补充 tonal 层次（`surfaceAlt` / `surfaceHigh` / `accentSoft` / `onAccentSoft` / `dangerSoft` / 缩略图占位与高光 / 发丝线），并映射到 Material 3 `ColorScheme`；`GalleryShapes` 统一圆角（胶囊、10dp 磁贴、20dp 相册封面、22dp 卡片、28dp 底部弹层）；重排字体层级（30sp 大标题、20sp 页标题、16sp 标题、15 / 13 / 12sp 正文、14 / 12 / 11sp 标签）。
 - 动效令牌 `GalleryMotion`（160 / 260 / 380ms、标准与强调缓动曲线、按压 / 弹跳 / 回弹弹簧）与触感 `GalleryHaptics`（轻点 `CLOCK_TICK`、长按 `LONG_PRESS`、确认 `CONFIRM`）。
 - 通用组件：`Modifier.pressBounce` 按压回弹、`SelectionMark` 选择圈弹入、`ShimmerBox` 缩略图闪光占位、`RoundIconButton` 圆形图标按钮（支持刷新图标旋转）、`EmptyState` 弹入空状态、`InfoRow` 信息行。
+- 主题图标单色层：新增 `mipmap-xxxhdpi/ic_launcher_monochrome.png`（由前景层 alpha 生成的黑色剪影，保留山景与圆点镂空），`mipmap-anydpi-v26/ic_launcher.xml` 与 `ic_launcher_round.xml` 增加 `<monochrome>`，对齐 ZenKit v2 规范中 API 33+ 主题图标要求（ZenKit v2 图标包不含 `gallery`，颜色仍沿用 v1 粉色图标）。
+- 冷启动窗口底色：新增 `values/colors.xml` / `values-night/colors.xml` 的 `gallery_window_background`（浅色 `#E3E4E6` / 深色 `#1E1E20`），`Theme.ZenKitGallery` 设置 `android:windowBackground`，与时间线深浅底色一致，避免冷启动白闪；用法与套件内 calculator / clock 一致。
 
 ### Changed
 
@@ -41,3 +43,7 @@ The format is based on Keep a Changelog.
 - 权限引导页与空状态：权限页改为暖色径向光晕 + 橙色渐变应用图标 + 胶囊主按钮（带橙色投影）+ 隐私说明胶囊；空状态改为双层强调色圆环 + 图标 + 标题 + 说明并带弹入动效。
 - 页签与权限闸门转场：权限页与主界面之间 `Crossfade` 淡入淡出；照片 / 相册页签切换为淡入 + 视差横移。
 - 删除成功、操作失败提示改为统一胶囊 Snackbar（反色底）。
+
+### Fixed
+
+- 视频页播放 / 暂停按钮与进度条控件：此前外层按 `showControls` 直接移除组合，导致 `AnimatedVisibility` 的退出动画不会播放；改为控件常驻组合、仅切换可见性，播放中点击画面隐藏控件时恢复淡出 / 下滑动画，未就绪时仍只显示加载指示。

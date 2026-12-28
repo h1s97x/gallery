@@ -3,9 +3,19 @@ package com.zenkit.gallery.ui
 import android.net.Uri
 import android.widget.VideoView
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -15,6 +25,7 @@ import androidx.compose.foundation.gestures.calculateCentroid
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -33,16 +44,19 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -52,6 +66,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -69,26 +84,35 @@ import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.util.lerp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.zenkit.gallery.domain.MediaFormatter
 import com.zenkit.gallery.domain.MediaItem
 import com.zenkit.gallery.ui.components.GalleryIcons
 import com.zenkit.gallery.ui.components.InfoRow
 import com.zenkit.gallery.ui.components.LocalImageLoader
+import com.zenkit.gallery.ui.components.RoundIconButton
+import com.zenkit.gallery.ui.components.pressBounce
+import com.zenkit.gallery.ui.components.rememberHaptics
+import com.zenkit.gallery.ui.theme.GalleryMotion
 import com.zenkit.gallery.ui.theme.GalleryShapes
 import com.zenkit.gallery.ui.theme.LocalGalleryPalette
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 private const val MAX_SCALE = 5f
 private const val DOUBLE_TAP_SCALE = 2.5f
+private val ViewerBackground = Color(0xFF0A0A0B)
 
 /**
- * 全屏查看器：黑底、左右滑动切换、图片双指/双击缩放、视频基础播放、信息页与收藏/删除入口。
+ * 全屏查看器：深色底、左右滑动切换、图片双指/双击平滑缩放、视频基础播放、信息面板与收藏/删除入口。
  */
 @Composable
 fun ViewerScreen(
@@ -115,7 +139,7 @@ fun ViewerScreen(
         if (pagerState.currentPage >= items.size - 3) onLoadMore()
     }
 
-    Box(modifier = modifier.fillMaxSize().background(Color.Black)) {
+    Box(modifier = modifier.fillMaxSize().background(ViewerBackground)) {
         HorizontalPager(
             state = pagerState,
             modifier = Modifier.fillMaxSize(),
@@ -135,6 +159,7 @@ fun ViewerScreen(
             } else {
                 ZoomableImagePage(
                     item = item,
+                    active = isActive,
                     onTap = { controlsVisible = !controlsVisible },
                     onZoomChanged = { zoom -> if (isActive) zoomed = zoom },
                 )
@@ -144,8 +169,10 @@ fun ViewerScreen(
         val current = items.getOrNull(pagerState.currentPage)
         AnimatedVisibility(
             visible = controlsVisible && current != null,
-            enter = fadeIn(),
-            exit = fadeOut(),
+            enter = fadeIn(GalleryMotion.mediumTween()) +
+                slideInVertically(GalleryMotion.mediumTween()) { -it / 2 },
+            exit = fadeOut(GalleryMotion.fastTween()) +
+                slideOutVertically(GalleryMotion.fastTween()) { -it / 3 },
         ) {
             if (current != null) {
                 ViewerTopBar(
@@ -187,34 +214,56 @@ private fun BoxScope.ViewerTopBar(
         modifier = Modifier
             .align(Alignment.TopCenter)
             .fillMaxWidth()
-            .background(Brush.verticalGradient(listOf(Color(0xB3000000), Color(0x00000000))))
+            .background(
+                Brush.verticalGradient(
+                    listOf(Color(0xD9000000), Color(0x80000000), Color(0x00000000)),
+                ),
+            )
             .statusBarsPadding()
-            .padding(horizontal = 6.dp, vertical = 6.dp),
+            .padding(horizontal = 10.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         ViewerActionButton(GalleryIcons.Back, "返回", onClose)
-        Column(modifier = Modifier.weight(1f).padding(horizontal = 6.dp)) {
-            Text(
-                text = MediaFormatter.formatDateTime(item.dateAddedSec),
-                color = Color.White,
-                fontSize = 15.sp,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = "${index + 1} / $total",
-                color = Color.White.copy(alpha = 0.7f),
-                fontSize = 11.sp,
-            )
+        Column(modifier = Modifier.weight(1f).padding(horizontal = 10.dp)) {
+            AnimatedContent(
+                targetState = item.id,
+                transitionSpec = {
+                    (fadeIn(GalleryMotion.mediumTween())) togetherWith (fadeOut(GalleryMotion.fastTween()))
+                },
+                label = "viewerTitle",
+            ) {
+                Text(
+                    text = MediaFormatter.formatDateTime(item.dateAddedSec),
+                    color = Color.White,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Spacer(Modifier.height(1.dp))
+            AnimatedContent(
+                targetState = index,
+                transitionSpec = {
+                    (fadeIn(GalleryMotion.fastTween()) +
+                        slideInVertically(GalleryMotion.mediumTween()) { it / 2 }) togetherWith
+                        (fadeOut(GalleryMotion.fastTween()) +
+                            slideOutVertically(GalleryMotion.fastTween()) { -it / 2 })
+                },
+                label = "viewerIndex",
+            ) { page ->
+                Text(
+                    text = "${page + 1} / $total",
+                    color = Color.White.copy(alpha = 0.72f),
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Medium,
+                )
+            }
         }
-        ViewerActionButton(
-            icon = if (favorite) GalleryIcons.HeartFilled else GalleryIcons.Heart,
-            contentDescription = if (favorite) "取消收藏" else "收藏",
-            onClick = onToggleFavorite,
-            tint = if (favorite) Color(0xFFFF5A7A) else Color.White,
-        )
+        FavoriteActionButton(favorite = favorite, onToggle = onToggleFavorite)
+        Spacer(Modifier.width(2.dp))
         ViewerActionButton(GalleryIcons.Info, "详细信息", onInfo)
+        Spacer(Modifier.width(2.dp))
         ViewerActionButton(GalleryIcons.Trash, "删除", onDelete)
     }
 }
@@ -226,32 +275,117 @@ private fun ViewerActionButton(
     onClick: () -> Unit,
     tint: Color = Color.White,
 ) {
+    val haptics = rememberHaptics()
+    val interactionSource = remember { MutableInteractionSource() }
     Box(
         modifier = Modifier
-            .size(44.dp)
+            .size(42.dp)
+            .pressBounce(interactionSource, pressedScale = 0.86f)
             .clip(CircleShape)
-            .clickable(onClick = onClick),
+            .background(Color(0x40000000))
+            .clickable(
+                interactionSource = interactionSource,
+                indication = ripple(color = Color.White.copy(alpha = 0.22f)),
+                role = Role.Button,
+                onClick = {
+                    haptics.tick()
+                    onClick()
+                },
+            ),
         contentAlignment = Alignment.Center,
     ) {
         Icon(
             imageVector = icon,
             contentDescription = contentDescription,
-            modifier = Modifier.size(23.dp),
+            modifier = Modifier.size(21.dp),
             tint = tint,
         )
     }
 }
 
-/** 单张图片页：先显示缩略图占位，原图解码完成后替换；支持双指缩放、拖动与双击放大。 */
+/** 收藏按钮：图标交叉淡入 + 弹入，收藏成功时爱心弹跳一下。 */
+@Composable
+private fun FavoriteActionButton(favorite: Boolean, onToggle: () -> Unit) {
+    val haptics = rememberHaptics()
+    val interactionSource = remember { MutableInteractionSource() }
+    val pulse = remember { Animatable(1f) }
+    var first by remember { mutableStateOf(true) }
+    LaunchedEffect(favorite) {
+        if (first) {
+            first = false
+            return@LaunchedEffect
+        }
+        if (favorite) {
+            pulse.snapTo(0.55f)
+            pulse.animateTo(1f, GalleryMotion.BounceSpring)
+        } else {
+            pulse.snapTo(1.12f)
+            pulse.animateTo(1f, GalleryMotion.PressSpring)
+        }
+    }
+    Box(
+        modifier = Modifier
+            .size(42.dp)
+            .pressBounce(interactionSource, pressedScale = 0.86f)
+            .clip(CircleShape)
+            .background(Color(0x40000000))
+            .clickable(
+                interactionSource = interactionSource,
+                indication = ripple(color = Color.White.copy(alpha = 0.22f)),
+                role = Role.Button,
+                onClick = {
+                    haptics.tick()
+                    onToggle()
+                },
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            modifier = Modifier.graphicsLayer {
+                scaleX = pulse.value
+                scaleY = pulse.value
+            },
+            contentAlignment = Alignment.Center,
+        ) {
+            AnimatedContent(
+                targetState = favorite,
+                transitionSpec = {
+                    (fadeIn(GalleryMotion.fastTween()) +
+                        scaleIn(
+                            animationSpec = spring(
+                                dampingRatio = 0.5f,
+                                stiffness = Spring.StiffnessMediumLow,
+                            ),
+                            initialScale = 0.4f,
+                        )) togetherWith fadeOut(GalleryMotion.fastTween())
+                },
+                contentAlignment = Alignment.Center,
+                label = "favoriteIcon",
+            ) { fav ->
+                Icon(
+                    imageVector = if (fav) GalleryIcons.HeartFilled else GalleryIcons.Heart,
+                    contentDescription = if (fav) "取消收藏" else "收藏",
+                    modifier = Modifier.size(21.dp),
+                    tint = if (fav) Color(0xFFFF5A7A) else Color.White,
+                )
+            }
+        }
+    }
+}
+
+/** 单张图片页：先显示缩略图占位，原图解码完成后淡入替换；支持双指缩放、拖动与双击平滑放大。 */
 @Composable
 private fun ZoomableImagePage(
     item: MediaItem,
+    active: Boolean,
     onTap: () -> Unit,
     onZoomChanged: (Boolean) -> Unit,
 ) {
     val loader = LocalImageLoader.current
     val configuration = LocalConfiguration.current
     val density = LocalDensity.current
+    val scope = rememberCoroutineScope()
+    val onZoomChangedState = rememberUpdatedState(onZoomChanged)
     val reqW = remember(configuration.screenWidthDp, density) {
         with(density) { configuration.screenWidthDp.dp.roundToPx() }.coerceAtLeast(1)
     }
@@ -279,6 +413,44 @@ private fun ZoomableImagePage(
 
     var scale by remember(item.id) { mutableFloatStateOf(1f) }
     var offset by remember(item.id) { mutableStateOf(Offset.Zero) }
+    val zoomAnim = remember(item.id) { Animatable(0f) }
+    var zoomJob by remember(item.id) { mutableStateOf<Job?>(null) }
+
+    DisposableEffect(item.id) {
+        onDispose { zoomJob?.cancel() }
+    }
+
+    // 切到其它页时复位缩放
+    LaunchedEffect(active) {
+        if (!active) {
+            zoomJob?.cancel()
+            zoomJob = null
+            scale = 1f
+            offset = Offset.Zero
+        }
+    }
+
+    fun animateZoom(targetScale: Float, targetOffset: Offset) {
+        zoomJob?.cancel()
+        val startScale = scale
+        val startOffset = offset
+        onZoomChangedState.value(targetScale > 1.01f)
+        zoomJob = scope.launch {
+            zoomAnim.snapTo(0f)
+            zoomAnim.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(durationMillis = 300, easing = GalleryMotion.StandardEasing),
+            ) {
+                val t = value
+                scale = lerp(startScale, targetScale, t)
+                offset = Offset(
+                    lerp(startOffset.x, targetOffset.x, t),
+                    lerp(startOffset.y, targetOffset.y, t),
+                )
+            }
+            if (targetScale <= 1.01f) onZoomChangedState.value(false)
+        }
+    }
 
     Box(
         modifier = Modifier
@@ -298,6 +470,11 @@ private fun ZoomableImagePage(
                         val currentOffset = offset
                         val multiTouch = pressed >= 2
                         if (!multiTouch && currentScale <= 1.01f) continue
+                        // 手指重新介入时中断进行中的缩放动画
+                        if (zoomJob?.isActive == true) {
+                            zoomJob?.cancel()
+                            zoomJob = null
+                        }
                         val zoomChange = event.calculateZoom()
                         val panChange = event.calculatePan()
                         val centroid = event.calculateCentroid(useCurrent = false)
@@ -317,7 +494,7 @@ private fun ZoomableImagePage(
                         if (newScale != currentScale || newOffset != currentOffset) {
                             scale = newScale
                             offset = newOffset
-                            onZoomChanged(newScale > 1.01f)
+                            onZoomChangedState.value(newScale > 1.01f)
                         }
                         event.changes.forEach { if (it.positionChanged()) it.consume() }
                     }
@@ -328,9 +505,7 @@ private fun ZoomableImagePage(
                     onTap = { onTap() },
                     onDoubleTap = { tap ->
                         if (scale > 1.01f) {
-                            scale = 1f
-                            offset = Offset.Zero
-                            onZoomChanged(false)
+                            animateZoom(1f, Offset.Zero)
                         } else {
                             val target = DOUBLE_TAP_SCALE
                             val w = size.width.toFloat()
@@ -339,12 +514,13 @@ private fun ZoomableImagePage(
                             val raw = (tap - center) * (1f - target)
                             val maxX = w * (target - 1f) / 2f
                             val maxY = h * (target - 1f) / 2f
-                            scale = target
-                            offset = Offset(
-                                raw.x.coerceIn(-maxX, maxX),
-                                raw.y.coerceIn(-maxY, maxY),
+                            animateZoom(
+                                targetScale = target,
+                                targetOffset = Offset(
+                                    raw.x.coerceIn(-maxX, maxX),
+                                    raw.y.coerceIn(-maxY, maxY),
+                                ),
                             )
-                            onZoomChanged(true)
                         }
                     },
                 )
@@ -352,10 +528,7 @@ private fun ZoomableImagePage(
         contentAlignment = Alignment.Center,
     ) {
         when {
-            shown != null -> Image(
-                bitmap = shown,
-                contentDescription = item.displayName,
-                contentScale = ContentScale.Fit,
+            shown != null -> Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer {
@@ -364,7 +537,21 @@ private fun ZoomableImagePage(
                         translationX = offset.x
                         translationY = offset.y
                     },
-            )
+                contentAlignment = Alignment.Center,
+            ) {
+                Crossfade(
+                    targetState = shown,
+                    animationSpec = tween(durationMillis = 240, easing = GalleryMotion.StandardEasing),
+                    label = "imageSwap",
+                ) { bitmap ->
+                    Image(
+                        bitmap = bitmap,
+                        contentDescription = item.displayName,
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+            }
             !fullDone -> CircularProgressIndicator(
                 color = Color.White,
                 modifier = Modifier.size(32.dp),
@@ -388,7 +575,7 @@ private fun ZoomableImagePage(
     }
 }
 
-/** 视频页：框架 VideoView 基础播放 + 播放/暂停 + 拖动进度 + 时间显示。 */
+/** 视频页：框架 VideoView 基础播放 + 渐变显隐控件 + 拖动进度 + 时间显示。 */
 @Composable
 private fun VideoPage(
     item: MediaItem,
@@ -396,6 +583,8 @@ private fun VideoPage(
     controlsVisible: Boolean,
     onToggleControls: () -> Unit,
 ) {
+    val haptics = rememberHaptics()
+    val interactionSource = remember { MutableInteractionSource() }
     var prepared by remember(item.id) { mutableStateOf(false) }
     var playing by remember(item.id) { mutableStateOf(false) }
     var durationMs by remember(item.id) { mutableLongStateOf(0L) }
@@ -499,45 +688,69 @@ private fun VideoPage(
             val showControls = controlsVisible || !playing
             if (showControls) {
                 if (prepared) {
-                    Box(
-                        modifier = Modifier
-                            .size(64.dp)
-                            .clip(CircleShape)
-                            .background(Color(0x73000000))
-                            .clickable {
-                                val view = videoView ?: return@clickable
-                                if (playing) {
-                                    view.pause()
-                                    playing = false
-                                    positionMs = view.currentPosition.toLong()
-                                } else {
-                                    if (durationMs > 0L && positionMs >= durationMs - 150L) {
-                                        view.seekTo(0)
-                                        positionMs = 0L
-                                    }
-                                    view.start()
-                                    playing = true
-                                    onToggleControls()
-                                }
-                            },
-                        contentAlignment = Alignment.Center,
+                    AnimatedVisibility(
+                        visible = showControls && prepared,
+                        enter = fadeIn(GalleryMotion.mediumTween()) + scaleIn(
+                            animationSpec = GalleryMotion.SettleSpring,
+                            initialScale = 0.86f,
+                        ),
+                        exit = fadeOut(GalleryMotion.fastTween()),
                     ) {
-                        Icon(
-                            imageVector = if (playing) GalleryIcons.Pause else GalleryIcons.Play,
-                            contentDescription = if (playing) "暂停" else "播放",
-                            modifier = Modifier.size(30.dp),
-                            tint = Color.White,
+                        Box(
+                            modifier = Modifier
+                                .size(68.dp)
+                                .pressBounce(interactionSource, pressedScale = 0.9f)
+                                .clip(CircleShape)
+                                .background(Color(0x7A000000))
+                                .clickable(
+                                    interactionSource = interactionSource,
+                                    indication = ripple(color = Color.White.copy(alpha = 0.22f)),
+                                    role = Role.Button,
+                                    onClick = {
+                                        val view = videoView ?: return@clickable
+                                        haptics.tick()
+                                        if (playing) {
+                                            view.pause()
+                                            playing = false
+                                            positionMs = view.currentPosition.toLong()
+                                        } else {
+                                            if (durationMs > 0L && positionMs >= durationMs - 150L) {
+                                                view.seekTo(0)
+                                                positionMs = 0L
+                                            }
+                                            view.start()
+                                            playing = true
+                                            onToggleControls()
+                                        }
+                                    },
+                                ),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = if (playing) GalleryIcons.Pause else GalleryIcons.Play,
+                                contentDescription = if (playing) "暂停" else "播放",
+                                modifier = Modifier.size(32.dp),
+                                tint = Color.White,
+                            )
+                        }
+                    }
+                    AnimatedVisibility(
+                        visible = showControls,
+                        enter = fadeIn(GalleryMotion.mediumTween()) +
+                            slideInVertically(GalleryMotion.mediumTween()) { it / 2 },
+                        exit = fadeOut(GalleryMotion.fastTween()) +
+                            slideOutVertically(GalleryMotion.fastTween()) { it / 3 },
+                        modifier = Modifier.align(Alignment.BottomCenter),
+                    ) {
+                        VideoProgressBar(
+                            positionMs = positionMs,
+                            durationMs = durationMs,
+                            onSeek = { ms ->
+                                positionMs = ms
+                                videoView?.seekTo(ms.toInt())
+                            },
                         )
                     }
-                    VideoProgressBar(
-                        positionMs = positionMs,
-                        durationMs = durationMs,
-                        onSeek = { ms ->
-                            positionMs = ms
-                            videoView?.seekTo(ms.toInt())
-                        },
-                        modifier = Modifier.align(Alignment.BottomCenter),
-                    )
                 } else {
                     CircularProgressIndicator(
                         color = Color.White,
@@ -557,6 +770,7 @@ private fun VideoProgressBar(
     onSeek: (Long) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val palette = LocalGalleryPalette.current
     var dragging by remember { mutableStateOf(false) }
     var dragValue by remember { mutableFloatStateOf(0f) }
     val maxMs = durationMs.coerceAtLeast(1L)
@@ -564,9 +778,14 @@ private fun VideoProgressBar(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .background(Brush.verticalGradient(listOf(Color(0x00000000), Color(0xB3000000))))
+            .background(
+                Brush.verticalGradient(
+                    listOf(Color(0x00000000), Color(0x99000000), Color(0xD9000000)),
+                ),
+            )
             .navigationBarsPadding()
-            .padding(horizontal = 14.dp, vertical = 6.dp),
+            .padding(horizontal = 18.dp)
+            .padding(top = 18.dp, bottom = 8.dp),
     ) {
         Slider(
             value = value.coerceIn(0f, maxMs.toFloat()),
@@ -580,9 +799,9 @@ private fun VideoProgressBar(
             },
             valueRange = 0f..maxMs.toFloat(),
             colors = SliderDefaults.colors(
-                thumbColor = Color.White,
-                activeTrackColor = Color.White,
-                inactiveTrackColor = Color.White.copy(alpha = 0.3f),
+                thumbColor = palette.accent,
+                activeTrackColor = palette.accent,
+                inactiveTrackColor = Color.White.copy(alpha = 0.28f),
             ),
             modifier = Modifier.fillMaxWidth(),
         )
@@ -594,6 +813,7 @@ private fun VideoProgressBar(
                 text = MediaFormatter.formatDuration(if (dragging) dragValue.toLong() else positionMs),
                 color = Color.White,
                 fontSize = 11.sp,
+                fontWeight = FontWeight.Medium,
             )
             Text(
                 text = MediaFormatter.formatDuration(durationMs),
@@ -604,7 +824,7 @@ private fun VideoProgressBar(
     }
 }
 
-/** 详细信息弹层：文件名、类型、尺寸（含像素数）、时长、大小、时间、相册、路径、收藏状态。 */
+/** 详细信息弹层：顶部标题 + 文件名摘要 + 圆角信息卡片（行间细分隔线）。 */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun MediaInfoSheet(
@@ -613,6 +833,18 @@ private fun MediaInfoSheet(
     onDismiss: () -> Unit,
 ) {
     val palette = LocalGalleryPalette.current
+    val rows = buildList {
+        add("文件名" to item.displayName.ifBlank { "未知" })
+        add("类型" to infoTypeText(item))
+        add("尺寸" to infoDimensionsText(item))
+        if (item.isVideo) add("时长" to MediaFormatter.formatDuration(item.durationMs))
+        add("大小" to MediaFormatter.formatSize(item.sizeBytes))
+        add("添加时间" to MediaFormatter.formatDateTime(item.dateAddedSec))
+        add("修改时间" to MediaFormatter.formatDateTime(item.dateModifiedSec))
+        add("所在相册" to item.albumLabel)
+        add("路径" to MediaFormatter.displayPath(item.relativePath))
+        add("收藏" to if (favorite) "已收藏" else "未收藏")
+    }
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         containerColor = palette.surface,
@@ -623,27 +855,51 @@ private fun MediaInfoSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 22.dp)
-                .padding(bottom = 26.dp),
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 28.dp),
         ) {
-            Text(
-                text = "详细信息",
-                style = MaterialTheme.typography.titleLarge,
-                color = palette.text,
-            )
-            Spacer(Modifier.height(8.dp))
-            InfoRow("文件名", item.displayName.ifBlank { "未知" })
-            InfoRow("类型", infoTypeText(item))
-            InfoRow("尺寸", infoDimensionsText(item))
-            if (item.isVideo) {
-                InfoRow("时长", MediaFormatter.formatDuration(item.durationMs))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "详细信息",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = palette.text,
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = item.displayName.ifBlank { "未知" },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = palette.muted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                RoundIconButton(
+                    icon = GalleryIcons.Close,
+                    contentDescription = "关闭详细信息",
+                    onClick = onDismiss,
+                    background = palette.surfaceAlt,
+                    bordered = false,
+                )
             }
-            InfoRow("大小", MediaFormatter.formatSize(item.sizeBytes))
-            InfoRow("添加时间", MediaFormatter.formatDateTime(item.dateAddedSec))
-            InfoRow("修改时间", MediaFormatter.formatDateTime(item.dateModifiedSec))
-            InfoRow("所在相册", item.albumLabel)
-            InfoRow("路径", MediaFormatter.displayPath(item.relativePath))
-            InfoRow("收藏", if (favorite) "已收藏" else "未收藏")
+            Spacer(Modifier.height(16.dp))
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(palette.surfaceAlt)
+                    .padding(horizontal = 16.dp, vertical = 4.dp),
+            ) {
+                rows.forEachIndexed { index, (label, value) ->
+                    InfoRow(label = label, value = value)
+                    if (index != rows.lastIndex) {
+                        HorizontalDivider(thickness = 1.dp, color = palette.hairline)
+                    }
+                }
+            }
         }
     }
 }

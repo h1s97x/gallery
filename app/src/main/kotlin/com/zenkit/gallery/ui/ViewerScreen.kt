@@ -686,78 +686,76 @@ private fun VideoPage(
                     },
             )
             val showControls = controlsVisible || !playing
-            if (showControls) {
-                if (prepared) {
-                    AnimatedVisibility(
-                        visible = showControls && prepared,
-                        enter = fadeIn(GalleryMotion.mediumTween()) + scaleIn(
-                            animationSpec = GalleryMotion.SettleSpring,
-                            initialScale = 0.86f,
-                        ),
-                        exit = fadeOut(GalleryMotion.fastTween()),
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(68.dp)
-                                .pressBounce(interactionSource, pressedScale = 0.9f)
-                                .clip(CircleShape)
-                                .background(Color(0x7A000000))
-                                .clickable(
-                                    interactionSource = interactionSource,
-                                    indication = ripple(color = Color.White.copy(alpha = 0.22f)),
-                                    role = Role.Button,
-                                    onClick = {
-                                        val view = videoView ?: return@clickable
-                                        haptics.tick()
-                                        if (playing) {
-                                            view.pause()
-                                            playing = false
-                                            positionMs = view.currentPosition.toLong()
-                                        } else {
-                                            if (durationMs > 0L && positionMs >= durationMs - 150L) {
-                                                view.seekTo(0)
-                                                positionMs = 0L
-                                            }
-                                            view.start()
-                                            playing = true
-                                            onToggleControls()
-                                        }
-                                    },
-                                ),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(
-                                imageVector = if (playing) GalleryIcons.Pause else GalleryIcons.Play,
-                                contentDescription = if (playing) "暂停" else "播放",
-                                modifier = Modifier.size(32.dp),
-                                tint = Color.White,
-                            )
-                        }
-                    }
-                    AnimatedVisibility(
-                        visible = showControls,
-                        enter = fadeIn(GalleryMotion.mediumTween()) +
-                            slideInVertically(GalleryMotion.mediumTween()) { it / 2 },
-                        exit = fadeOut(GalleryMotion.fastTween()) +
-                            slideOutVertically(GalleryMotion.fastTween()) { it / 3 },
-                        modifier = Modifier.align(Alignment.BottomCenter),
-                    ) {
-                        VideoProgressBar(
-                            positionMs = positionMs,
-                            durationMs = durationMs,
-                            onSeek = { ms ->
-                                positionMs = ms
-                                videoView?.seekTo(ms.toInt())
+            // 控件容器常驻组合，退出时才看得到淡出 / 下滑动画；未就绪时只显示加载指示
+            if (showControls && !prepared) {
+                CircularProgressIndicator(
+                    color = Color.White,
+                    modifier = Modifier.size(32.dp),
+                    strokeWidth = 2.5.dp,
+                )
+            }
+            AnimatedVisibility(
+                visible = showControls && prepared,
+                enter = fadeIn(GalleryMotion.mediumTween()) + scaleIn(
+                    animationSpec = GalleryMotion.SettleSpring,
+                    initialScale = 0.86f,
+                ),
+                exit = fadeOut(GalleryMotion.fastTween()),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(68.dp)
+                        .pressBounce(interactionSource, pressedScale = 0.9f)
+                        .clip(CircleShape)
+                        .background(Color(0x7A000000))
+                        .clickable(
+                            interactionSource = interactionSource,
+                            indication = ripple(color = Color.White.copy(alpha = 0.22f)),
+                            role = Role.Button,
+                            onClick = {
+                                val view = videoView ?: return@clickable
+                                haptics.tick()
+                                if (playing) {
+                                    view.pause()
+                                    playing = false
+                                    positionMs = view.currentPosition.toLong()
+                                } else {
+                                    if (durationMs > 0L && positionMs >= durationMs - 150L) {
+                                        view.seekTo(0)
+                                        positionMs = 0L
+                                    }
+                                    view.start()
+                                    playing = true
+                                    onToggleControls()
+                                }
                             },
-                        )
-                    }
-                } else {
-                    CircularProgressIndicator(
-                        color = Color.White,
+                        ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = if (playing) GalleryIcons.Pause else GalleryIcons.Play,
+                        contentDescription = if (playing) "暂停" else "播放",
                         modifier = Modifier.size(32.dp),
-                        strokeWidth = 2.5.dp,
+                        tint = Color.White,
                     )
                 }
+            }
+            AnimatedVisibility(
+                visible = showControls && prepared,
+                enter = fadeIn(GalleryMotion.mediumTween()) +
+                    slideInVertically(GalleryMotion.mediumTween()) { it / 2 },
+                exit = fadeOut(GalleryMotion.fastTween()) +
+                    slideOutVertically(GalleryMotion.fastTween()) { it / 3 },
+                modifier = Modifier.align(Alignment.BottomCenter),
+            ) {
+                VideoProgressBar(
+                    positionMs = positionMs,
+                    durationMs = durationMs,
+                    onSeek = { ms ->
+                        positionMs = ms
+                        videoView?.seekTo(ms.toInt())
+                    },
+                )
             }
         }
     }

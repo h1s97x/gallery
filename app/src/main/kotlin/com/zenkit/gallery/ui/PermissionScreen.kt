@@ -1,35 +1,55 @@
 package com.zenkit.gallery.ui
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.zenkit.gallery.ui.components.GalleryIcons
+import com.zenkit.gallery.ui.components.pressBounce
+import com.zenkit.gallery.ui.components.rememberHaptics
+import com.zenkit.gallery.ui.theme.GalleryMotion
 import com.zenkit.gallery.ui.theme.GalleryShapes
 import com.zenkit.gallery.ui.theme.LocalGalleryPalette
 
-/** 无权限时的引导页：说明用途 + 申请权限 + 被拒后引导去系统设置。 */
+/** 无权限时的引导页：顶部暖色光晕 + 大图标 + 说明 + 主按钮 + 被拒后引导去系统设置。 */
 @Composable
 fun PermissionScreen(
     denied: Boolean,
@@ -38,82 +58,194 @@ fun PermissionScreen(
     modifier: Modifier = Modifier,
 ) {
     val palette = LocalGalleryPalette.current
-    Box(
-        modifier = modifier
-            .fillMaxSize()
-            .background(palette.background)
-            .systemBarsPadding()
-            .padding(horizontal = 32.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+    val haptics = rememberHaptics()
+    val requestInteraction = remember { MutableInteractionSource() }
+    val settingsInteraction = remember { MutableInteractionSource() }
+
+    val enter = remember { Animatable(0f) }
+    LaunchedEffect(Unit) {
+        enter.animateTo(1f, GalleryMotion.enterTween())
+    }
+
+    Box(modifier = modifier.fillMaxSize().background(palette.background)) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(460.dp)
+                .align(Alignment.TopCenter)
+                .drawBehind {
+                    drawRect(
+                        brush = Brush.radialGradient(
+                            colors = listOf(
+                                palette.accentSoft.copy(alpha = 0.95f),
+                                palette.accentSoft.copy(alpha = 0f),
+                            ),
+                            center = Offset(size.width * 0.5f, size.height * 0.26f),
+                            radius = size.width * 0.85f,
+                        ),
+                    )
+                },
+        )
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .systemBarsPadding()
+                .padding(horizontal = 28.dp)
+                .graphicsLayer {
+                    alpha = enter.value
+                    translationY = (1f - enter.value) * 24.dp.toPx()
+                },
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+        ) {
             Box(
                 modifier = Modifier
-                    .size(92.dp)
-                    .background(palette.accentSoft, CircleShape),
+                    .size(118.dp)
+                    .background(palette.accentSoft.copy(alpha = 0.5f), CircleShape),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(
-                    imageVector = GalleryIcons.PhotosTab,
-                    contentDescription = null,
-                    modifier = Modifier.size(44.dp),
-                    tint = palette.onAccentSoft,
-                )
+                Box(
+                    modifier = Modifier
+                        .size(90.dp)
+                        .shadow(
+                            elevation = 18.dp,
+                            shape = CircleShape,
+                            clip = false,
+                            ambientColor = palette.accent.copy(alpha = 0.5f),
+                            spotColor = palette.accent.copy(alpha = 0.55f),
+                        )
+                        .clip(CircleShape)
+                        .background(
+                            Brush.linearGradient(
+                                colors = listOf(palette.accent, palette.accent.copy(alpha = 0.84f)),
+                            ),
+                        ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = GalleryIcons.PhotosTab,
+                        contentDescription = null,
+                        modifier = Modifier.size(42.dp),
+                        tint = palette.onAccent,
+                    )
+                }
             }
-            Spacer(Modifier.height(24.dp))
+            Spacer(Modifier.height(26.dp))
             Text(
                 text = "需要照片和视频权限",
-                style = MaterialTheme.typography.titleLarge,
+                style = MaterialTheme.typography.headlineLarge.copy(
+                    fontSize = 25.sp,
+                    lineHeight = 32.sp,
+                    letterSpacing = (-0.3).sp,
+                ),
                 color = palette.text,
                 textAlign = TextAlign.Center,
             )
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(12.dp))
             Text(
                 text = "「相册」需要读取本机照片和视频，才能展示时间线和相册。所有内容只在本机读取，不会上传，也不会联网。",
-                style = MaterialTheme.typography.bodyMedium,
+                style = MaterialTheme.typography.bodyLarge,
                 color = palette.muted,
                 textAlign = TextAlign.Center,
             )
-            Spacer(Modifier.height(28.dp))
-            Button(
-                onClick = onRequest,
-                shape = GalleryShapes.Pill,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = palette.accent,
-                    contentColor = palette.onAccent,
-                ),
-                contentPadding = PaddingValues(horizontal = 38.dp, vertical = 13.dp),
+            Spacer(Modifier.height(30.dp))
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(0.76f)
+                    .height(52.dp)
+                    .pressBounce(requestInteraction, pressedScale = 0.95f)
+                    .shadow(
+                        elevation = 12.dp,
+                        shape = GalleryShapes.Pill,
+                        clip = false,
+                        ambientColor = palette.accent.copy(alpha = 0.45f),
+                        spotColor = palette.accent.copy(alpha = 0.5f),
+                    )
+                    .clip(GalleryShapes.Pill)
+                    .background(palette.accent)
+                    .clickable(
+                        interactionSource = requestInteraction,
+                        indication = ripple(color = palette.onAccent.copy(alpha = 0.2f)),
+                        role = Role.Button,
+                        onClick = {
+                            haptics.tick()
+                            onRequest()
+                        },
+                    ),
+                contentAlignment = Alignment.Center,
             ) {
                 Text(
                     text = if (denied) "重新授权" else "允许访问相册",
-                    fontSize = 15.sp,
+                    fontSize = 16.sp,
+                    lineHeight = 22.sp,
                     fontWeight = FontWeight.SemiBold,
+                    color = palette.onAccent,
                 )
             }
-            if (denied) {
-                Spacer(Modifier.height(10.dp))
-                TextButton(onClick = onOpenSettings) {
+            AnimatedVisibility(
+                visible = denied,
+                enter = fadeIn(GalleryMotion.mediumTween()) + expandVertically(GalleryMotion.mediumTween()),
+                exit = fadeOut(GalleryMotion.fastTween()) + shrinkVertically(GalleryMotion.fastTween()),
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Spacer(Modifier.height(12.dp))
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(0.76f)
+                            .height(46.dp)
+                            .pressBounce(settingsInteraction, pressedScale = 0.95f)
+                            .clip(GalleryShapes.Pill)
+                            .background(palette.surface)
+                            .border(1.dp, palette.hairline, GalleryShapes.Pill)
+                            .clickable(
+                                interactionSource = settingsInteraction,
+                                indication = ripple(color = palette.accent.copy(alpha = 0.2f)),
+                                role = Role.Button,
+                                onClick = {
+                                    haptics.tick()
+                                    onOpenSettings()
+                                },
+                            ),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = "前往系统设置开启权限",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = palette.onAccentSoft,
+                        )
+                    }
+                    Spacer(Modifier.height(10.dp))
                     Text(
-                        text = "前往系统设置开启权限",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = palette.onAccentSoft,
+                        text = "如果系统不再弹出授权窗口，请到系统设置 → 应用 → 相册 → 权限中开启。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = palette.muted,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.padding(horizontal = 8.dp),
                     )
                 }
-                Spacer(Modifier.height(4.dp))
+            }
+            Spacer(Modifier.height(26.dp))
+            Row(
+                modifier = Modifier
+                    .clip(GalleryShapes.Pill)
+                    .background(palette.surface.copy(alpha = 0.82f))
+                    .border(1.dp, palette.hairline, GalleryShapes.Pill)
+                    .padding(horizontal = 14.dp, vertical = 7.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(6.dp)
+                        .background(palette.accent, CircleShape),
+                )
+                Spacer(Modifier.size(7.dp))
                 Text(
-                    text = "如果系统不再弹出授权窗口，请到系统设置 → 应用 → 相册 → 权限中开启。",
-                    style = MaterialTheme.typography.bodySmall,
+                    text = "无网络权限 · 无账号 · 不收集任何数据",
+                    style = MaterialTheme.typography.labelSmall,
                     color = palette.muted,
-                    textAlign = TextAlign.Center,
+                    fontWeight = FontWeight.Medium,
                 )
             }
-            Spacer(Modifier.height(22.dp))
-            Text(
-                text = "无网络权限 · 无账号 · 不收集任何数据",
-                style = MaterialTheme.typography.labelSmall,
-                color = palette.muted.copy(alpha = 0.85f),
-                fontWeight = FontWeight.Medium,
-            )
         }
     }
 }

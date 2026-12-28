@@ -1,0 +1,220 @@
+package com.zenkit.gallery.ui.components
+
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.PathBuilder
+import androidx.compose.ui.graphics.vector.path
+import androidx.compose.ui.unit.dp
+
+/**
+ * 手写矢量图标（24dp 视口，1.9 描边 / 纯填充两种风格）。
+ * 不依赖 material-icons 扩展包，保持依赖精简；着色统一走 Icon(tint = ...)。
+ */
+object GalleryIcons {
+
+    private fun strokeIcon(name: String, block: PathBuilder.() -> Unit): ImageVector =
+        ImageVector.Builder(
+            name = name,
+            defaultWidth = 24.dp,
+            defaultHeight = 24.dp,
+            viewportWidth = 24f,
+            viewportHeight = 24f,
+        ).apply {
+            path(
+                fill = null,
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 1.9f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+                pathBuilder = block,
+            )
+        }.build()
+
+    private fun fillIcon(name: String, block: PathBuilder.() -> Unit): ImageVector =
+        ImageVector.Builder(
+            name = name,
+            defaultWidth = 24.dp,
+            defaultHeight = 24.dp,
+            viewportWidth = 24f,
+            viewportHeight = 24f,
+        ).apply {
+            path(
+                fill = SolidColor(Color.Black),
+                pathBuilder = block,
+            )
+        }.build()
+
+    private fun PathBuilder.heart() {
+        moveTo(12f, 20f)
+        curveTo(7f, 16.2f, 3.5f, 13f, 3.5f, 9f)
+        curveTo(3.5f, 6.5f, 5.5f, 4.5f, 8f, 4.5f)
+        curveTo(9.6f, 4.5f, 11.1f, 5.3f, 12f, 6.7f)
+        curveTo(12.9f, 5.3f, 14.4f, 4.5f, 16f, 4.5f)
+        curveTo(18.5f, 4.5f, 20.5f, 6.5f, 20.5f, 9f)
+        curveTo(20.5f, 13f, 17f, 16.2f, 12f, 20f)
+        close()
+    }
+
+    val Back: ImageVector by lazy {
+        strokeIcon("Back") {
+            moveTo(15f, 5f)
+            lineTo(8f, 12f)
+            lineTo(15f, 19f)
+        }
+    }
+
+    val Close: ImageVector by lazy {
+        strokeIcon("Close") {
+            moveTo(6f, 6f)
+            lineTo(18f, 18f)
+            moveTo(18f, 6f)
+            lineTo(6f, 18f)
+        }
+    }
+
+    val Check: ImageVector by lazy {
+        strokeIcon("Check") {
+            moveTo(5f, 12.5f)
+            lineTo(10f, 17.5f)
+            lineTo(19f, 7f)
+        }
+    }
+
+    /** 空心爱心（未收藏）。 */
+    val Heart: ImageVector by lazy {
+        strokeIcon("Heart") { heart() }
+    }
+
+    /** 实心爱心（已收藏）。 */
+    val HeartFilled: ImageVector by lazy {
+        fillIcon("HeartFilled") { heart() }
+    }
+
+    val Info: ImageVector by lazy {
+        strokeIcon("Info") {
+            moveTo(12f, 3f)
+            arcTo(9f, 9f, 0f, isMoreThanHalf = false, isPositiveArc = true, 12f, 21f)
+            arcTo(9f, 9f, 0f, isMoreThanHalf = false, isPositiveArc = true, 12f, 3f)
+            close()
+            moveTo(12f, 11f)
+            lineTo(12f, 16.5f)
+            moveTo(12f, 7.5f)
+            lineTo(12f, 7.7f)
+        }
+    }
+
+    val Trash: ImageVector by lazy {
+        strokeIcon("Trash") {
+            moveTo(4f, 7f)
+            lineTo(20f, 7f)
+            moveTo(9f, 7f)
+            lineTo(9f, 4.5f)
+            lineTo(15f, 4.5f)
+            lineTo(15f, 7f)
+            moveTo(6f, 7f)
+            lineTo(7f, 20f)
+            lineTo(17f, 20f)
+            lineTo(18f, 7f)
+            moveTo(10f, 11f)
+            lineTo(10f, 16.5f)
+            moveTo(14f, 11f)
+            lineTo(14f, 16.5f)
+        }
+    }
+
+    val Play: ImageVector by lazy {
+        fillIcon("Play") {
+            moveTo(8f, 5f)
+            lineTo(19f, 12f)
+            lineTo(8f, 19f)
+            close()
+        }
+    }
+
+    val Pause: ImageVector by lazy {
+        fillIcon("Pause") {
+            moveTo(7f, 5f)
+            lineTo(10.4f, 5f)
+            lineTo(10.4f, 19f)
+            lineTo(7f, 19f)
+            close()
+            moveTo(13.6f, 5f)
+            lineTo(17f, 5f)
+            lineTo(17f, 19f)
+            lineTo(13.6f, 19f)
+            close()
+        }
+    }
+
+    /** 2×2 方格：网格密度入口。 */
+    val Grid: ImageVector by lazy {
+        strokeIcon("Grid") {
+            moveTo(4f, 4f); lineTo(10.5f, 4f); lineTo(10.5f, 10.5f); lineTo(4f, 10.5f); close()
+            moveTo(13.5f, 4f); lineTo(20f, 4f); lineTo(20f, 10.5f); lineTo(13.5f, 10.5f); close()
+            moveTo(4f, 13.5f); lineTo(10.5f, 13.5f); lineTo(10.5f, 20f); lineTo(4f, 20f); close()
+            moveTo(13.5f, 13.5f); lineTo(20f, 13.5f); lineTo(20f, 20f); lineTo(13.5f, 20f); close()
+        }
+    }
+
+    /** 顺时针环形箭头：刷新。 */
+    val Refresh: ImageVector by lazy {
+        strokeIcon("Refresh") {
+            // 以 (12,12) 为圆心、半径 7.5 的 270° 圆弧，缺口留在右上
+            moveTo(17.3f, 17.3f)
+            arcTo(7.5f, 7.5f, 0f, isMoreThanHalf = true, isPositiveArc = true, 17.3f, 6.7f)
+            // 箭头
+            moveTo(13.6f, 6.2f)
+            lineTo(17.3f, 6.7f)
+            lineTo(17.0f, 10.4f)
+        }
+    }
+
+    /** 图片页签：圆角相框 + 山形 + 太阳。 */
+    val PhotosTab: ImageVector by lazy {
+        strokeIcon("PhotosTab") {
+            moveTo(7f, 5f)
+            lineTo(17f, 5f)
+            curveTo(18.4f, 5f, 19.5f, 6.1f, 19.5f, 7.5f)
+            lineTo(19.5f, 16.5f)
+            curveTo(19.5f, 17.9f, 18.4f, 19f, 17f, 19f)
+            lineTo(7f, 19f)
+            curveTo(5.6f, 19f, 4.5f, 17.9f, 4.5f, 16.5f)
+            lineTo(4.5f, 7.5f)
+            curveTo(4.5f, 6.1f, 5.6f, 5f, 7f, 5f)
+            close()
+            moveTo(4.8f, 15.6f)
+            lineTo(9.2f, 11.2f)
+            lineTo(12.6f, 14.6f)
+            lineTo(15f, 12.2f)
+            lineTo(19.2f, 16.4f)
+            // 小太阳
+            moveTo(13.6f, 9f)
+            arcTo(1.4f, 1.4f, 0f, isMoreThanHalf = false, isPositiveArc = true, 16.4f, 9f)
+            arcTo(1.4f, 1.4f, 0f, isMoreThanHalf = false, isPositiveArc = true, 13.6f, 9f)
+            close()
+        }
+    }
+
+    /** 相册页签：叠放的两张卡片。 */
+    val AlbumsTab: ImageVector by lazy {
+        strokeIcon("AlbumsTab") {
+            moveTo(8.5f, 4.5f)
+            lineTo(17f, 4.5f)
+            curveTo(18.1f, 4.5f, 19f, 5.4f, 19f, 6.5f)
+            lineTo(19f, 14f)
+            moveTo(7f, 7.5f)
+            lineTo(13.5f, 7.5f)
+            curveTo(14.6f, 7.5f, 15.5f, 8.4f, 15.5f, 9.5f)
+            lineTo(15.5f, 17f)
+            curveTo(15.5f, 18.1f, 14.6f, 19f, 13.5f, 19f)
+            lineTo(7f, 19f)
+            curveTo(5.9f, 19f, 5f, 18.1f, 5f, 17f)
+            lineTo(5f, 9.5f)
+            curveTo(5f, 8.4f, 5.9f, 7.5f, 7f, 7.5f)
+            close()
+        }
+    }
+}

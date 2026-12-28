@@ -22,7 +22,22 @@ The format is based on Keep a Changelog.
 - 界面主题：基于 `ZenKitTheme` 的 `GalleryTheme`（调色板、圆角、字体），深色 / 浅色跟随系统，全简体中文界面。
 - 单元测试 69 个（11 个 domain 测试类 + `GalleryViewModelTest`），全部通过。
 - 中文文档：`README.md`、`docs/EXECUTION_PLAN.md`、`CHANGELOG.md`。
+- 视觉升级：`GalleryPalette` 补充 tonal 层次（`surfaceAlt` / `surfaceHigh` / `accentSoft` / `onAccentSoft` / `dangerSoft` / 缩略图占位与高光 / 发丝线），并映射到 Material 3 `ColorScheme`；`GalleryShapes` 统一圆角（胶囊、10dp 磁贴、20dp 相册封面、22dp 卡片、28dp 底部弹层）；重排字体层级（30sp 大标题、20sp 页标题、16sp 标题、15 / 13 / 12sp 正文、14 / 12 / 11sp 标签）。
+- 动效令牌 `GalleryMotion`（160 / 260 / 380ms、标准与强调缓动曲线、按压 / 弹跳 / 回弹弹簧）与触感 `GalleryHaptics`（轻点 `CLOCK_TICK`、长按 `LONG_PRESS`、确认 `CONFIRM`）。
+- 通用组件：`Modifier.pressBounce` 按压回弹、`SelectionMark` 选择圈弹入、`ShimmerBox` 缩略图闪光占位、`RoundIconButton` 圆形图标按钮（支持刷新图标旋转）、`EmptyState` 弹入空状态、`InfoRow` 信息行。
 
 ### Changed
 
 - 应用图标由占位图标替换为 ZenKit v1 统一图标（key=`gallery`）：`mipmap-xxxhdpi/ic_launcher_foreground.png` / `ic_launcher_background.png` 作为 Adaptive Icon 前景 / 背景层，`mipmap-anydpi-v26/ic_launcher.xml` 与 `ic_launcher_round.xml`，并用完整图标生成 mdpi–xxxhdpi 传统 `ic_launcher.png` 兜底；`AndroidManifest` 的 `android:icon` / `android:roundIcon` 指向新图标，同时注册 `GalleryApplication`。
+- 视觉风格按 ColorOS 17 打磨：浅色 `#E3E4E6` 底 + 纯白卡片，深色 `#1E1E20` 底 + `#2A2A2D` 卡片，强调橙与危险红在深浅色下各取对应色；全部页面统一去阴影、改用 tonal 底色与 1dp 发丝描边分层。
+- 时间线与相册详情网格：`3dp` 细间距 + `10dp` 圆角磁贴；缩略图未就绪时显示斜向高光扫过的占位块与淡淡图标，加载完成后 240ms 淡入并从 1.08 倍回落到 1 倍；条目带逐列错峰淡入与位置变化动画；收藏爱心改为左上角半透明圆底小爱心，视频角标改为胶囊。
+- 顶栏与筛选条：标题 30sp 加粗 + 副标题交叉淡入（「共 N 项」/「收藏 N 项」/「正在读取…」）；筛选胶囊选中态填充强调橙、轻微投影与按压回弹，切换筛选时内容区淡入并上浮 18dp、列表回顶。
+- 多选：长按进入多选时顶栏交叉淡入切换为「关闭 / 已选 N 项 / 全选 / 删除」；计数与「全选 / 取消全选」文字带翻动淡入；选中磁贴 0.90 倍缩小、圆角放大到 16dp 并叠加橙色淡染，未选中磁贴压暗到 0.42，右上角选择圈由白边空圈弹入橙色对勾。
+- 相册页：页面标题「相册」+「N 个相册」副标题；双列 `20dp` 大圆角封面卡片（正方形封面 + 下方名称与数量，封面加载前显示闪光占位，浅色下有轻微投影），卡片按压回弹并有逐张错峰入场。
+- 相册详情：进入时整体从右侧轻滑淡入（36dp）；顶栏为圆形返回按钮 + 相册名（20sp 加粗）+ 项数交叉淡入；内容与多选顶栏复用时间线同一套组件。
+- 底部导航改为居中悬浮胶囊：`surface` 底 + 发丝描边 + 柔和投影，选中页签为浅橙胶囊底 + 深橙图标文字，切换页签或进入相册时内容淡入并带轻微横移视差。
+- 全屏查看器：纯黑画布（`#0A0A0B`），进入 / 退出为淡入 + 0.94 倍缩放；顶部栏改为渐变遮罩上的圆形半透明按钮（返回 / 爱心 / 信息 / 删除），日期标题与页码随翻页淡入切换；收藏爱心切换时弹跳并变色；双击缩放改为 300ms 缓动插值并支持在放大状态下直接双击还原；原图与缩略图切换用 240ms 交叉淡入；视频控制条淡入 + 缩放出现，进度条改为渐变遮罩 + 强调橙滑块。
+- 信息面板：`28dp` 顶部圆角弹层，标题 + 文件名副标题，信息行包在 `18dp` 圆角 `surfaceAlt` 卡片内并以发丝线分隔。
+- 权限引导页与空状态：权限页改为暖色径向光晕 + 橙色渐变应用图标 + 胶囊主按钮（带橙色投影）+ 隐私说明胶囊；空状态改为双层强调色圆环 + 图标 + 标题 + 说明并带弹入动效。
+- 页签与权限闸门转场：权限页与主界面之间 `Crossfade` 淡入淡出；照片 / 相册页签切换为淡入 + 视差横移。
+- 删除成功、操作失败提示改为统一胶囊 Snackbar（反色底）。

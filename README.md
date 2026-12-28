@@ -2,7 +2,7 @@
 
 面向国内使用习惯的 Android 原生相册应用，全简体中文界面，纯本地运行：不申请网络权限、无账号、无云同步、无广告、无统计，是 ZenKit 中文化工具套件的一员。
 
-> 当前状态：**MVP（1.0.0）已完成**。JVM 单元测试 69 个全部通过，`assembleDebug` 构建成功，ZenKit v1 统一图标已接入，APK 已在 API 36 模拟器上安装成功；界面尚未在模拟器 / 真机上逐屏核验（原因见「已知限制」）。
+> 当前状态：**MVP（1.0.0）+ 视觉与动效升级已完成**。JVM 单元测试 69 个全部通过，`assembleDebug` 构建成功，ZenKit v1 统一图标已接入。已在 API 36 模拟器上完成部分逐屏核验（权限页、时间线、相册、相册详情、全屏查看器的浅色 / 深色静态界面），其余交互与截图未验项见「已知限制」。
 
 ## 功能（MVP，对标 ColorOS 17 系统相册）
 
@@ -15,7 +15,8 @@
 - **收藏**：查看器内红心切换，本地持久化（SharedPreferences）；「收藏」筛选下取消收藏，条目立刻从列表移除并把查看器顺延到相邻项。
 - **多选与删除**：长按进入多选，顶部栏显示「已选 N 项」、全选 / 取消全选、删除；删除走系统确认（`MediaStore.createDeleteRequest`，Android 11+），确认后同步清理列表、收藏与查看器位置并重新聚合相册；Android 10 及以下提示到系统相册或文件管理删除。
 - **权限**：Android 13+ 申请 `READ_MEDIA_IMAGES` / `READ_MEDIA_VIDEO`，Android 14+ 额外声明 `READ_MEDIA_VISUAL_USER_SELECTED` 并识别部分访问，Android 12 及以下申请 `READ_EXTERNAL_STORAGE`；无权限时展示全屏引导页，拒绝后引导前往系统设置，从设置返回前台自动复查并刷新。
-- **主题**：基于 `zenkit-common` 的 `ZenKitTheme` 扩展画廊配色，深色 / 浅色跟随系统；底部导航为「照片 / 相册」两个页签。
+- **主题与视觉**：ColorOS 17 风格。基于 `zenkit-common` 的 `ZenKitTheme` 扩展 `GalleryPalette`（背景 / 卡片 / tonal 次层 / 文字 / 次文字 / 强调橙 / 柔和强调底 / 危险色 / 缩略图占位与高光 / 发丝线），深浅色各一套并映射到 Material 3 `ColorScheme`；`GalleryShapes` 统一圆角（胶囊、10dp 磁贴、20dp 相册封面、22dp 卡片、28dp 弹层）；30 / 20 / 16 / 15 / 13 / 12 / 11sp 字体层级；底部导航为居中悬浮胶囊「照片 / 相册」。
+- **动效与反馈**：`GalleryMotion` 统一时长（160 / 260 / 380ms）、缓动与弹簧；权限页与主界面淡入淡出、页签切换淡入 + 视差横移、相册详情转场、列表与相册卡片逐项错峰入场、筛选项切换内容淡入上浮、多选选中磁贴缩小高亮而其余压暗并弹入对勾、查看器淡入缩放进出场、双击 / 捏合缩放带缓动与回弹、图片加载闪光占位与 240ms 渐显；按钮按下回弹与水波纹，轻点 / 长按 / 收藏等操作带触感反馈（`GalleryHaptics`）。
 
 ## 技术栈
 
@@ -40,8 +41,9 @@ app/src/main/kotlin/com/zenkit/gallery/
   ui/         GalleryViewModel + GalleryUiState（全部界面状态与分页 / 多选 / 收藏 / 删除逻辑）、
               GalleryApp（权限、删除确认、Snackbar、底部导航、查看器浮层）、
               PhotosScreen、AlbumsScreen、AlbumDetailScreen、ViewerScreen、PermissionScreen
-  ui/components/  MediaGrid / MediaTile、自绘 GalleryIcons、通用小部件（EmptyState、VideoBadge 等）
-  ui/theme/   GalleryTheme（调色板、形状、字体、深色 / 浅色）
+  ui/components/  MediaGrid / MediaTile、自绘 GalleryIcons、Interactions（触感 GalleryHaptics 与按压回弹 Modifier.pressBounce）、
+              通用小部件（EmptyState、FilterPill、RoundIconButton、SelectionMark、ShimmerBox、DayHeader、InfoRow、VideoBadge 等）
+  ui/theme/   GalleryTheme（调色板、形状、字体、深色 / 浅色）、GalleryMotion（时长、缓动与弹簧令牌）
   MainActivity.kt / GalleryApplication.kt
 app/src/main/res/
   mipmap-anydpi-v26/ic_launcher.xml、ic_launcher_round.xml（Adaptive Icon）
@@ -60,7 +62,8 @@ app/src/test/java/com/zenkit/gallery/
 - MediaStore 查询在 API 30+ 使用 Bundle 查询参数（selection / args / sort / limit / offset），旧版本用 `sortOrder ... LIMIT ? OFFSET ?`；`relative_path` 在 API 29+ 使用，旧版回退 `_data`。「收藏」筛选用 `_id IN (...)`，单次最多拼入 800 个收藏 id（超出部分不会显示在「收藏」筛选中）。
 - 图片加载不进第三方库：缩略图按字节数做 LRU（堆的 1/8），API 29+ 用 `ContentResolver.loadThumbnail`，旧版视频用 `MediaStore.Video.Thumbnails`、图片用 `BitmapFactory` 采样；原图 API 28+ 用 `ImageDecoder`（软件分配 + 目标采样），API 26/27 用 `BitmapFactory` + `ExifInterface` 旋转。查看器滑动只保留前后各一页，删除或退出时主动淘汰对应缓存。
 - 缩放手势用自定义 `awaitEachGesture`：只有双指或已放大时才消费事件，未放大时的单指横滑完整留给 `HorizontalPager`。
-- 主题：`ZenKitTheme` 只覆盖部分 Material 3 颜色槽位，因此 `ui/theme/GalleryTheme` 在其外层提供 `GalleryPalette`（背景、卡片、文字、次文字、强调橙、危险色等）+ `GalleryShapes` / `GalleryTypography`，并通过 `CompositionLocal` 下发。
+- 主题：`ZenKitTheme` 只覆盖部分 Material 3 颜色槽位，因此 `ui/theme/GalleryTheme` 在其外层提供 `GalleryPalette`（背景、卡片、文字、次文字、强调橙、危险色等）+ `GalleryShapes` / `GalleryTypography`，并通过 `CompositionLocal` 下发；所有动效时长、缓动与弹簧集中在 `GalleryMotion`，避免各页面各写一套。
+- 交互反馈：`ui/components/Interactions.kt` 提供 `GalleryHaptics`（通过 `View.performHapticFeedback` 使用系统常量，不依赖 Compose 版本的触感枚举）与 `Modifier.pressBounce`（按压缩小、松手回弹）；缩略图加载先显示 `ShimmerBox` 斜向高光占位，就绪后 240ms 淡入并从 1.08 倍回落。
 
 ## 构建与测试
 
@@ -96,7 +99,7 @@ APK 清单已用 `aapt2 dump badging` 校验：**不包含 `INTERNET` 权限**�
 
 ## 已知限制与未完成项
 
-- **未做模拟器 / 真机逐屏核验**：本机只有一台 AVD，构建完成时两个模拟器实例均被并行会话占用前台（时钟、音乐），为避免打断其他会话，只做了 `adb install` 安装校验与 APK 清单校验，未启动应用截图核验。
+- **模拟器逐屏核验只完成了一部分**：本机共用的一台 API 36 模拟器被并行会话频繁抢占前台（偶发系统 ANR 也是整机负载导致，logcat 显示文件管理、日历、相册同时超时），最终按要求停止继续截图。**已截图确认**：权限引导页（浅色）、时间线（浅色 / 深色，含 4 列网格、筛选胶囊、悬浮底栏、占位闪光与 50+ 项加载完成态）、「收藏」空状态（深色）、相册页（浅色）、相册详情（浅色）、全屏查看器静态界面（浅色顶部渐变栏 / 日期 / 页码）。**未实机验证**：查看器内收藏红心切换、信息面板、双击与捏合缩放、滑动翻页、视频页；多选模式（长按、选择圈、多选顶栏、全选）；网格密度下拉菜单；筛选与页签转场动画、查看器进出场动画、删除确认与 Snackbar；相册页 / 相册详情 / 查看器 / 信息面板 / 权限页的深色版本及权限拒绝态；浅色空状态；多日日期分组头（模拟器媒体 `date_added` 均为扫描时刻，只出现「今天」一组）。
 - Android 10 及以下系统不支持 `createDeleteRequest`，应用内删除只弹提示，需要到系统相册或文件管理删除。
 - 未接入动图（GIF / 动态照片）播放、HEIF / RAW 等专有格式的特殊处理，按系统默认解码能力显示。
 - 相册页与总数统计需要一次性读取全部图片 / 视频元数据（不分页），媒体量特别大（数万项）时首次进入相册页会偏慢。

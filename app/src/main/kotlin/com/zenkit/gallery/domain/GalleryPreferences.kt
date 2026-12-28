@@ -1,0 +1,7 @@
+package com.zenkit.gallery.domain
+
+/** 本地偏好读写抽象（真实实现为 SharedPreferences，测试用内存实现）。 */
+interface GalleryPreferences {
+    fun loadColumns(): Int
+    fun saveColumns(columns: Int)
+}

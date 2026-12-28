@@ -1,0 +1,36 @@
+package com.zenkit.gallery.domain
+
+/**
+ * 一条本地媒体记录（图片或视频），对应 MediaStore.Files 中的一行。
+ * 纯 Kotlin 数据类，不依赖 Android。
+ */
+data class MediaItem(
+    val id: Long,
+    val isVideo: Boolean,
+    val displayName: String,
+    val mimeType: String,
+    val dateAddedSec: Long,
+    val dateModifiedSec: Long,
+    val sizeBytes: Long,
+    val width: Int,
+    val height: Int,
+    val durationMs: Long,
+    val bucketId: Long,
+    val bucketName: String,
+    val relativePath: String,
+) {
+    /** 对应的 MediaStore content URI，用于缩略图、解码与删除请求。 */
+    val contentUri: String
+        get() = if (isVideo) {
+            "content://media/external/video/media/$id"
+        } else {
+            "content://media/external/images/media/$id"
+        }
+
+    /** 面向用户的相册名（对常见英文目录名做中文映射）。 */
+    val albumLabel: String
+        get() = BucketLabels.displayName(bucketName)
+
+    val pixelCount: Long
+        get() = if (width > 0 && height > 0) width.toLong() * height.toLong() else 0L
+}

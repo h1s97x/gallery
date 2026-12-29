@@ -28,17 +28,20 @@
 
 ## 构建与安装
 
-需要 JDK 17 与 Android SDK（API 36）。项目依赖共享库 `zenkit-common`，构建时用 `-PzenkitCommonPath` 指定它的本地路径：
+需要 JDK 17 与 Android SDK（API 36）。项目通过 JitPack 依赖共享库 `com.github.h1s97x:common:v0.1.0`（仓库 `https://jitpack.io`），首次解析需要联网。若本地有 zenkit-common 源码，可加 `-PzenkitCommonPath=<zenkit-common 路径>` 改用本地源码构建（离线可用）。
 
 ```bash
+# 构建 debug APK
+./gradlew :app:assembleDebug
+
+# 运行单元测试
+./gradlew :app:testDebugUnitTest
+
+# 本地源码覆盖
 ./gradlew :app:assembleDebug -PzenkitCommonPath=<zenkit-common 路径>
 ```
 
-Debug APK 生成在 `app/build/outputs/apk/debug/app-debug.apk`，可用 `adb install` 或直接拷到手机安装。运行单元测试：
-
-```bash
-./gradlew :app:testDebugUnitTest -PzenkitCommonPath=<zenkit-common 路径>
-```
+Debug APK 生成在 `app/build/outputs/apk/debug/app-debug.apk`，可用 `adb install` 或直接拷到手机安装。
 
 ## 权限与隐私
 

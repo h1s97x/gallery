@@ -48,6 +48,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -242,7 +244,8 @@ fun InfoRow(label: String, value: String, modifier: Modifier = Modifier) {
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(vertical = 11.dp),
+            .padding(vertical = 11.dp)
+            .semantics(mergeDescendants = true) {},
         verticalAlignment = Alignment.Top,
     ) {
         Text(
@@ -365,6 +368,7 @@ fun FilterPill(
                     onClick()
                 },
             )
+            .semantics { this.selected = selected }
             .padding(horizontal = 16.dp, vertical = 8.dp),
         contentAlignment = Alignment.Center,
     ) {
@@ -448,7 +452,9 @@ fun LoadingBlock(text: String, modifier: Modifier = Modifier) {
 fun DayHeader(title: String, count: Int = 0, modifier: Modifier = Modifier) {
     val palette = LocalGalleryPalette.current
     Row(
-        modifier = modifier.padding(top = 18.dp, bottom = 10.dp),
+        modifier = modifier
+            .padding(top = 18.dp, bottom = 10.dp)
+            .semantics(mergeDescendants = true) { heading() },
         verticalAlignment = Alignment.Bottom,
     ) {
         Text(

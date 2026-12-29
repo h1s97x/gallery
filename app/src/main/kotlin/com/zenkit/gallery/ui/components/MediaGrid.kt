@@ -46,7 +46,9 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import com.zenkit.gallery.domain.MediaItem
 import com.zenkit.gallery.domain.SelectionState
@@ -143,7 +145,13 @@ fun MediaTile(
                 },
             )
             .semantics {
-                contentDescription = if (item.isVideo) "视频 ${item.displayName}" else "图片 ${item.displayName}"
+                val type = if (item.isVideo) "视频" else "图片"
+                val fav = if (favorite && !selectionMode) "，已收藏" else ""
+                contentDescription = "$type ${item.displayName}$fav"
+                if (selectionMode) {
+                    this.selected = selected
+                    stateDescription = if (selected) "已选中" else "未选中"
+                }
             },
     ) {
         if (thumb == null) {

@@ -4,7 +4,9 @@ All notable changes to 相册 will be documented in this file.
 
 The format is based on Keep a Changelog.
 
-## [Unreleased]
+## [0.0.2] - 2026-12-30
+
+本版本包含时间轴视图、图集页、查看器胶囊、最近删除、清理建议、私密图集与地点改版，以及夜间自驱补充的边界修复、148 项 JVM 单测与真机 / 模拟器验收文档；版本号由 0.0.1 升至 0.0.2（`VERSION_CODE=2`）。
 
 ### Added
 

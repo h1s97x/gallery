@@ -4,7 +4,7 @@
 
 ## 本轮改版（时间轴 / 图集 / 查看器 / 私密图集 / 清理建议 / 最近删除 / 地点）
 
-- **静态验证**：JVM 单测 148 个全过（24 个测试类，新增 `TimelineBucketsTest`、`DateRangeFormatterTest`、`GalleryUiStateTest`、`GalleryViewModelRedesignTest`，并补充 `TimelineScaleTest`、`CleanupAdvisorTest`、`LocationGrouperTest`、`MediaClassifierTest`、`PinnedAlbumTest`），`assembleDebug` 成功；未申请 `INTERNET` 权限，未引入第三方 SDK。
+- **静态验证**：JVM 单测 148 个全过（24 个测试类，新增 `TimelineBucketsTest`、`DateRangeFormatterTest`、`GalleryUiStateTest`、`GalleryViewModelRedesignTest`，并补充 `TimelineScaleTest`、`CleanupAdvisorTest`、`LocationGrouperTest`、`MediaClassifierTest`、`PinnedAlbumTest`），`assembleDebug` 成功；版本号 `0.0.2`（`VERSION_CODE=2`），未申请 `INTERNET` 权限，未引入第三方 SDK。
 - **真机 / 模拟器验收步骤**：见 `docs/ACCEPTANCE.md`（按模块编号，含预期结果与已知限制）。
 - **本轮夜间自驱修复**：私密图集隐藏集合变化后同步重算相册聚合 / 总数 / 清理建议 / 地点图集（此前会泄漏已隐藏项）；`FileTrashStore` 恢复时仅在 API 29+ 写入 `RELATIVE_PATH` 与 `IS_PENDING`，避免旧系统列不存在导致恢复失败。
 - **明确不做**：创作页（裁剪 / 旋转 / 翻转 / 滤镜）、隐私说明页、人物 / 智能分类 / OCR 按文字选图、云相册、地图、音乐贴图。

@@ -4,9 +4,9 @@
 
 ## 本轮改版（时间轴 / 图集 / 查看器 / 私密图集 / 清理建议 / 最近删除 / 地点）
 
-- **静态验证**：JVM 单测 158 个全过（25 个测试类，新增 `TimelineBucketsTest`、`DateRangeFormatterTest`、`GalleryUiStateTest`、`GalleryViewModelRedesignTest`、`PrivateCryptoTest`，并补充 `TimelineScaleTest`、`CleanupAdvisorTest`、`LocationGrouperTest`、`MediaClassifierTest`、`PinnedAlbumTest`），`assembleDebug` 成功；版本号 `0.0.2`（`VERSION_CODE=2`），未申请 `INTERNET` 权限，未引入第三方 SDK。
+- **静态验证**：JVM 单测 166 个全过（26 个测试类，新增 `TimelineBucketsTest`、`DateRangeFormatterTest`、`GalleryUiStateTest`、`GalleryViewModelRedesignTest`、`PrivateCryptoTest`、`RestoreNamingTest`，并补充 `TimelineScaleTest`、`CleanupAdvisorTest`、`LocationGrouperTest`、`MediaClassifierTest`、`PinnedAlbumTest`），`assembleDebug` 成功；版本号 `0.0.2`（`VERSION_CODE=2`），未申请 `INTERNET` 权限，未引入第三方 SDK。
 - **真机 / 模拟器验收步骤**：见 `docs/ACCEPTANCE.md`（按模块编号，含预期结果与已知限制）。
-- **本轮夜间自驱修复**：私密图集隐藏集合变化后同步重算相册聚合 / 总数 / 清理建议 / 地点图集（此前会泄漏已隐藏项）；`FileTrashStore` 恢复时仅在 API 29+ 写入 `RELATIVE_PATH` 与 `IS_PENDING`，避免旧系统列不存在导致恢复失败；私密图集支持在查看器「移出」解密写回系统相册 `GalleryRestore` 目录并从私密图集移除，恢复 / 移出结果通过 Snackbar 提示成功与失败数量；AES-256-GCM 加解密抽为纯 JCE `PrivateCrypto` 并补 7 个 JVM 单测；系统删除弹窗待确认集合改用 `rememberSaveable`，旋转屏幕 / 进程重建不丢失确认结果。
+- **本轮夜间自驱修复**：私密图集隐藏集合变化后同步重算相册聚合 / 总数 / 清理建议 / 地点图集（此前会泄漏已隐藏项）；`FileTrashStore` 恢复时仅在 API 29+ 写入 `RELATIVE_PATH` 与 `IS_PENDING`，避免旧系统列不存在导致恢复失败；私密图集支持在查看器「移出」以及多选批量「移出」解密写回系统相册 `GalleryRestore` 目录并从私密图集移除，重名文件由 `RestoreNaming` 自动追加序号（忽略大小写），恢复 / 移出结果通过 Snackbar 提示成功与失败数量；AES-256-GCM 加解密抽为纯 JCE `PrivateCrypto` 并补 7 个 JVM 单测；系统删除弹窗待确认集合改用 `rememberSaveable`，旋转屏幕 / 进程重建不丢失确认结果。
 - **明确不做**：创作页（裁剪 / 旋转 / 翻转 / 滤镜）、隐私说明页、人物 / 智能分类 / OCR 按文字选图、云相册、地图、音乐贴图。
 - **未在真机 / 模拟器验证（全部仅 JVM 单测与编译覆盖）**：
   - 照片页：日 / 月 / 年三档视图切换与卡片布局、「今天 / 昨天 / 日期」分组头随「日期视图」显隐、日期范围副标题（如「2026年12月28日至29日」）、底部左侧粒度圆钮与双指捏合缩放切换、沉浸视图、右上三点菜单（视图 / 沉浸视图 / 日期视图 / 选择 / 网格密度）。
@@ -14,10 +14,10 @@
   - 查看器：底部关闭圆钮与「日 / 月 / 年」胶囊切换、大日期浮层随粒度变化、与双击缩放 / 翻页手势共存。
   - 最近删除：删除前快照写入、系统弹窗确认后列表更新、取消弹窗回滚副本、恢复（写回 `GalleryRestore`）、单项永久删除与清空、30 天过期清理。
   - 清理建议：大文件（≥20 MB）/ 重复项分组保留首项 / 截图三类切换、可删项全选与多选删除、删除后建议重新计算。
-  - 私密图集：选择器多选与全选、AES-256-GCM 加密写入与系统删除联动（用户取消弹窗时原文件保留、仅应用内隐藏）、缩略图按需解密、全屏图片预览、视频解密到缓存并用 `VideoView` 播放、移除条目确认、查看器「移出」写回系统相册、重启后隐藏 id 与条目持久化、清理播放缓存。
+  - 私密图集：选择器多选与全选、AES-256-GCM 加密写入与系统删除联动（用户取消弹窗时原文件保留、仅应用内隐藏）、缩略图按需解密、全屏图片预览、视频解密到缓存并用 `VideoView` 播放、移除条目确认、查看器「移出」写回系统相册、多选批量移出与重名序号、重启后隐藏 id 与条目持久化、清理播放缓存。
   - 地点：EXIF GPS 读取与按地点聚合、地点卡片封面 / 名称 / 数量、点入虚拟图集；无 GPS 设备上的空状态。
   - 原子提交与单测覆盖范围：ViewModel 的 `selectIds`、时间轴缩放 / 沉浸 / 日期视图开关、置顶顺序持久化、虚拟图集与地点图集、最近删除快照 / 丢弃 / 删除 / 清空 / 恢复、清理建议切换与重算、地点加载与过滤、私密图集增删 / 移出 / 隐藏联动 / 解密读取与播放导出、恢复与移出结果提示字段均有 JVM 单测；`GalleryUiState` 可见列表过滤、`TimelineBuckets` 月 / 年分桶与时区边界、`DateRangeFormatter` 各档文案与跨年边界也已覆盖。
-  - 仍缺：真机或带旧日期媒体的环境补验多日分组头、多指捏合缩放、部分访问分支、单色主题图标与各存储流程；私密图集移出仅支持单条操作；最近删除 / 私密图集条目以 JSON 索引保存在 SharedPreferences，损坏时按空列表降级；Android 10 及以下无法发起系统删除。
+  - 仍缺：真机或带旧日期媒体的环境补验多日分组头、多指捏合缩放、部分访问分支、单色主题图标、私密图集多选批量移出与各存储流程；最近删除 / 私密图集条目以 JSON 索引保存在 SharedPreferences，损坏时按空列表降级；Android 10 及以下无法发起系统删除；未做文件哈希级重复检测与相册重命名 / 新建 / 移动 / 复制。
 
 ## 设备实测
 

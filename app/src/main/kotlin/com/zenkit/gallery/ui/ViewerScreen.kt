@@ -599,11 +599,19 @@ private fun VideoPage(
         }
     }
 
-    // 切到其它页时暂停并重置播放状态
+    // 切到其它页时暂停并重置播放状态；滑入或切回本页时若已就绪且未播完则自动开始播放
+    // （相邻页会被预组合，预加载的视频在非激活状态下完成 onPrepared，需在激活时补一次自动播放）
     LaunchedEffect(active) {
         if (!active) {
             videoView?.let { if (it.isPlaying) it.pause() }
             playing = false
+        } else {
+            val view = videoView ?: return@LaunchedEffect
+            val atEnd = durationMs > 0L && positionMs >= durationMs - 150L
+            if (prepared && !failed && !playing && !view.isPlaying && !atEnd) {
+                view.start()
+                playing = true
+            }
         }
     }
 

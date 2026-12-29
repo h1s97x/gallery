@@ -81,14 +81,43 @@ class GalleryViewModel(
         workScope.launch {
             val vault = privateVault ?: return@launch
             val entries = runCatching { vault.list() }.getOrNull() ?: return@launch
-            _state.update {
-                it.copy(
-                    privateEntries = entries,
-                    privateSourceIds = entries.map { e -> e.sourceId }.toSet(),
-                    privateLoaded = true,
+            _state.update { s ->
+                derivePrivateVisibility(
+                    s.copy(privateEntries = entries, privateLoaded = true),
+                    entries.map { e -> e.sourceId }.toSet(),
                 )
             }
         }
+    }
+
+    /**
+     * 私密图集隐藏集合变化后，同步重算依赖全量媒体的派生列表：
+     * 相册聚合 / 总数、清理建议与已加载的地点图集都要排除被隐藏的原始媒体。
+     */
+    private fun derivePrivateVisibility(s: GalleryUiState, hidden: Set<Long>): GalleryUiState {
+        if (s.allItems.isEmpty()) return s.copy(privateSourceIds = hidden)
+        val visible = s.allItems.filterNot { it.id in hidden }
+        val locations = s.locationAlbums.mapNotNull { album ->
+            val rest = album.items.filterNot { it.id in hidden }
+            if (rest.isEmpty()) {
+                null
+            } else {
+                album.copy(
+                    items = rest,
+                    itemCount = rest.size,
+                    coverId = rest.first().id,
+                    coverIsVideo = rest.first().isVideo,
+                    latestSec = rest.first().timelineSec,
+                )
+            }
+        }
+        return s.copy(
+            privateSourceIds = hidden,
+            albums = AlbumGrouper.group(visible, s.albumSort),
+            totalCount = visible.size,
+            cleanup = if (s.cleanupLoaded) CleanupAdvisor.analyze(visible) else s.cleanup,
+            locationAlbums = locations,
+        )
     }
 
     /** 权限就绪或下拉刷新时调用：重读相册聚合 + 当前时间线第一页。 */
@@ -198,9 +227,9 @@ class GalleryViewModel(
                 } else {
                     val visible = items.filterNot { item -> item.id in it.privateSourceIds }
                     it.copy(
-                        albums = AlbumGrouper.group(items, it.albumSort),
+                        albums = AlbumGrouper.group(visible, it.albumSort),
                         albumsLoaded = true,
-                        totalCount = items.size,
+                        totalCount = visible.size,
                         allItems = items,
                         cleanup = if (it.cleanupLoaded) CleanupAdvisor.analyze(visible) else it.cleanup,
                     )
@@ -421,9 +450,9 @@ class GalleryViewModel(
                 } else {
                     val visible = items.filterNot { item -> item.id in s.privateSourceIds }
                     s.copy(
-                        albums = AlbumGrouper.group(items, s.albumSort),
+                        albums = AlbumGrouper.group(visible, s.albumSort),
                         albumsLoaded = true,
-                        totalCount = items.size,
+                        totalCount = visible.size,
                         allItems = items,
                         cleanup = CleanupAdvisor.analyze(visible),
                         cleanupLoaded = true,
@@ -454,9 +483,9 @@ class GalleryViewModel(
             val grouped = withContext(io) { LocationGrouper.group(visible, locations) }
             _state.update { s ->
                 s.copy(
-                    albums = AlbumGrouper.group(items, s.albumSort),
+                    albums = AlbumGrouper.group(visible, s.albumSort),
                     albumsLoaded = true,
-                    totalCount = items.size,
+                    totalCount = visible.size,
                     allItems = items,
                     locationAlbums = grouped,
                     locationsLoaded = true,
@@ -480,11 +509,13 @@ class GalleryViewModel(
                 if (entries == null) {
                     s.copy(privateLoading = false, privateLoaded = true)
                 } else {
-                    s.copy(
-                        privateEntries = entries,
-                        privateSourceIds = entries.map { e -> e.sourceId }.toSet(),
-                        privateLoaded = true,
-                        privateLoading = false,
+                    derivePrivateVisibility(
+                        s.copy(
+                            privateEntries = entries,
+                            privateLoaded = true,
+                            privateLoading = false,
+                        ),
+                        entries.map { e -> e.sourceId }.toSet(),
                     )
                 }
             }
@@ -513,12 +544,14 @@ class GalleryViewModel(
         val sourceIds = added.map { it.sourceId }.toSet()
         _state.update { s ->
             val entries = (added + s.privateEntries).distinctBy { it.id }.sortedByDescending { it.addedAtSec }
-            s.copy(
-                privateEntries = entries,
-                privateLoaded = true,
-                privateSourceIds = s.privateSourceIds + sourceIds,
-                privatePicking = false,
-                selection = s.selection.clear(),
+            derivePrivateVisibility(
+                s.copy(
+                    privateEntries = entries,
+                    privateLoaded = true,
+                    privatePicking = false,
+                    selection = s.selection.clear(),
+                ),
+                s.privateSourceIds + sourceIds,
             )
         }
         return sourceIds
@@ -531,11 +564,12 @@ class GalleryViewModel(
             runCatching { vault.remove(entryIds) }
             val entries = runCatching { vault.list() }.getOrNull() ?: _state.value.privateEntries.filterNot { it.id in entryIds }
             _state.update { s ->
-                s.copy(
-                    privateEntries = entries,
-                    privateSourceIds = entries.map { e -> e.sourceId }.toSet(),
+                derivePrivateVisibility(
+                    s.copy(privateEntries = entries),
+                    entries.map { e -> e.sourceId }.toSet(),
                 )
             }
+            if (_state.value.locationsLoaded) loadLocations()
         }
     }
 

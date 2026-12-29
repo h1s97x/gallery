@@ -153,16 +153,18 @@ class FileTrashStore(
                     MediaStore.MediaColumns.RELATIVE_PATH,
                     if (entry.isVideo) "Movies/GalleryRestore/" else "Pictures/GalleryRestore/",
                 )
+                put(MediaStore.MediaColumns.IS_PENDING, 1)
             }
-            put(MediaStore.MediaColumns.IS_PENDING, 1)
         }
         val uri: Uri = resolver.insert(collection, values) ?: return false
         return try {
             resolver.openOutputStream(uri)?.use { output ->
                 file.inputStream().use { input -> input.copyTo(output) }
             } ?: throw IllegalStateException("无法写入媒体库")
-            val done = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }
-            resolver.update(uri, done, null, null)
+            if (sdkInt >= 29) {
+                val done = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }
+                resolver.update(uri, done, null, null)
+            }
             true
         } catch (t: Throwable) {
             runCatching { resolver.delete(uri, null, null) }

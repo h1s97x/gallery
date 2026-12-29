@@ -59,6 +59,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -112,8 +113,9 @@ private fun GalleryContent(viewModel: GalleryViewModel, imageLoader: MediaImageL
 
     var accessLevel by remember { mutableStateOf(mediaAccessLevel(context)) }
     var denied by remember { mutableStateOf(false) }
-    var pendingDelete by remember { mutableStateOf<Set<Long>>(emptySet()) }
-    var pendingDeleteEntryIds by remember { mutableStateOf<List<String>>(emptyList()) }
+    // 系统删除弹窗跨旋转 / 进程重建时保留待确认集合，避免确认结果丢失
+    var pendingDelete by rememberSaveable { mutableStateOf(longArrayOf()) }
+    var pendingDeleteEntryIds by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
     val granted = accessLevel != AccessLevel.NONE
     val partialAccess = accessLevel == AccessLevel.PARTIAL
 
@@ -153,10 +155,10 @@ private fun GalleryContent(viewModel: GalleryViewModel, imageLoader: MediaImageL
     val deleteLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartIntentSenderForResult(),
     ) { result ->
-        val ids = pendingDelete
-        val entryIds = pendingDeleteEntryIds
-        pendingDelete = emptySet()
-        pendingDeleteEntryIds = emptyList()
+        val ids = pendingDelete.toSet()
+        val entryIds = pendingDeleteEntryIds.toList()
+        pendingDelete = longArrayOf()
+        pendingDeleteEntryIds = arrayListOf()
         if (result.resultCode == Activity.RESULT_OK && ids.isNotEmpty()) {
             imageLoader.evict(ids)
             viewModel.onDeleteConfirmed(ids)
@@ -183,8 +185,8 @@ private fun GalleryContent(viewModel: GalleryViewModel, imageLoader: MediaImageL
                 return@launch
             }
             val sender = createDeleteRequest(context, items.map { Uri.parse(it.contentUri) })
-            pendingDelete = ids
-            pendingDeleteEntryIds = entryIds
+            pendingDelete = ids.toLongArray()
+            pendingDeleteEntryIds = ArrayList(entryIds)
             deleteLauncher.launch(IntentSenderRequest.Builder(sender).build())
         }
     }
@@ -205,8 +207,8 @@ private fun GalleryContent(viewModel: GalleryViewModel, imageLoader: MediaImageL
             }
             val items = viewModel.itemsForDelete(added)
             if (items.isEmpty()) return@launch
-            pendingDelete = added
-            pendingDeleteEntryIds = emptyList()
+            pendingDelete = added.toLongArray()
+            pendingDeleteEntryIds = arrayListOf()
             val sender = createDeleteRequest(context, items.map { Uri.parse(it.contentUri) })
             deleteLauncher.launch(IntentSenderRequest.Builder(sender).build())
         }

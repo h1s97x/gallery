@@ -12,4 +12,13 @@ class AppContainer(context: Context) {
         MediaStoreSource(appContext.contentResolver, favoritesStore)
     }
     val imageLoader: MediaImageLoader by lazy { MediaImageLoader(appContext) }
+    val locationProvider: ExifLocationReader by lazy {
+        ExifLocationReader(appContext.contentResolver)
+    }
+    val trashStore: FileTrashStore by lazy {
+        FileTrashStore(appContext, appContext.contentResolver)
+    }
+    val privateVault: FilePrivateVault by lazy {
+        FilePrivateVault(appContext, appContext.contentResolver)
+    }
 }

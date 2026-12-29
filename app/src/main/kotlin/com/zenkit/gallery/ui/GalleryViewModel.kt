@@ -6,16 +6,26 @@ import androidx.lifecycle.viewModelScope
 import com.zenkit.gallery.domain.Album
 import com.zenkit.gallery.domain.AlbumGrouper
 import com.zenkit.gallery.domain.AlbumSort
+import com.zenkit.gallery.domain.CleanupAdvisor
+import com.zenkit.gallery.domain.CleanupTab
 import com.zenkit.gallery.domain.DeleteCapability
 import com.zenkit.gallery.domain.GalleryPreferences
 import com.zenkit.gallery.domain.GridColumns
 import com.zenkit.gallery.domain.LauncherShortcut
+import com.zenkit.gallery.domain.LocationAlbum
+import com.zenkit.gallery.domain.LocationGrouper
+import com.zenkit.gallery.domain.LocationProvider
 import com.zenkit.gallery.domain.MediaFilter
 import com.zenkit.gallery.domain.MediaItem
 import com.zenkit.gallery.domain.MediaQuery
 import com.zenkit.gallery.domain.MediaRepository
 import com.zenkit.gallery.domain.PagedItems
+import com.zenkit.gallery.domain.PinnedAlbum
+import com.zenkit.gallery.domain.PrivateEntry
+import com.zenkit.gallery.domain.PrivateVault
 import com.zenkit.gallery.domain.SelectionState
+import com.zenkit.gallery.domain.TimelineScale
+import com.zenkit.gallery.domain.TrashStore
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -25,14 +35,20 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
 
 /**
- * 相册主 ViewModel：持有时间线（分页）、相册、收藏、多选、查看器路由的全部状态。
- * 构造参数可注入 sdkInt / IO 调度器 / 外部协程作用域，便于 JVM 单测同步驱动。
+ * 相册主 ViewModel：持有时间线（分页）、相册、收藏、多选、查看器路由以及
+ * 时间轴缩放、图集置顶、最近删除、清理建议、地点、私密图集等状态。
+ * 构造参数可注入 sdkInt / IO 调度器 / 外部协程作用域与本地存储实现，便于 JVM 单测同步驱动。
  */
 class GalleryViewModel(
     private val repository: MediaRepository,
     private val preferences: GalleryPreferences,
+    private val locationProvider: LocationProvider? = null,
+    private val trashStore: TrashStore? = null,
+    private val privateVault: PrivateVault? = null,
     private val sdkInt: Int = Build.VERSION.SDK_INT,
     private val io: CoroutineDispatcher = Dispatchers.IO,
     scope: CoroutineScope? = null,
@@ -45,6 +61,7 @@ class GalleryViewModel(
             favorites = repository.favorites.value,
             columns = GridColumns.fromColumns(preferences.loadColumns()),
             albumSort = preferences.loadAlbumSort(),
+            pinnedOrder = preferences.loadPinnedOrder(),
         ),
     )
     val state: StateFlow<GalleryUiState> = _state.asStateFlow()
@@ -59,6 +76,17 @@ class GalleryViewModel(
         workScope.launch {
             repository.favorites.collect { favs ->
                 _state.update { it.copy(favorites = favs) }
+            }
+        }
+        workScope.launch {
+            val vault = privateVault ?: return@launch
+            val entries = runCatching { vault.list() }.getOrNull() ?: return@launch
+            _state.update {
+                it.copy(
+                    privateEntries = entries,
+                    privateSourceIds = entries.map { e -> e.sourceId }.toSet(),
+                    privateLoaded = true,
+                )
             }
         }
     }
@@ -123,6 +151,41 @@ class GalleryViewModel(
         }
     }
 
+    // ---------- 时间轴缩放 / 沉浸 / 日期视图 ----------
+
+    fun setTimelineScale(scale: TimelineScale) {
+        _state.update { if (it.timelineScale == scale) it else it.copy(timelineScale = scale) }
+    }
+
+    /** 左下角圆钮：日 → 月 → 年 → 日循环切换。 */
+    fun cycleTimelineScale() {
+        _state.update { it.copy(timelineScale = it.timelineScale.next()) }
+    }
+
+    /** 双指放大：切到更细的粒度（年 → 月 → 日）。 */
+    fun zoomInTimeline() {
+        _state.update { it.copy(timelineScale = it.timelineScale.zoomIn()) }
+    }
+
+    /** 双指缩小：切到更粗的粒度（日 → 月 → 年）。 */
+    fun zoomOutTimeline() {
+        _state.update { it.copy(timelineScale = it.timelineScale.zoomOut()) }
+    }
+
+    fun toggleImmersive() {
+        _state.update { it.copy(immersive = !it.immersive) }
+    }
+
+    fun toggleDateHeaders() {
+        _state.update { it.copy(showDateHeaders = !it.showDateHeaders) }
+    }
+
+    /** 右上角菜单「选择」：未选中任何项时进入多选模式。 */
+    fun enterSelection() {
+        if (_state.value.selection.active) return
+        _state.update { it.copy(selection = SelectionState(active = true)) }
+    }
+
     // ---------- 相册 ----------
 
     fun loadAlbums() {
@@ -133,10 +196,13 @@ class GalleryViewModel(
                 if (items == null) {
                     it.copy(albumsLoaded = true, error = it.error ?: ERROR_LOAD_ALBUMS)
                 } else {
+                    val visible = items.filterNot { item -> item.id in it.privateSourceIds }
                     it.copy(
                         albums = AlbumGrouper.group(items, it.albumSort),
                         albumsLoaded = true,
                         totalCount = items.size,
+                        allItems = items,
+                        cleanup = if (it.cleanupLoaded) CleanupAdvisor.analyze(visible) else it.cleanup,
                     )
                 }
             }
@@ -147,7 +213,7 @@ class GalleryViewModel(
         albumJob?.cancel()
         _state.update {
             it.copy(
-                albumOpen = AlbumRoute(album.bucketId, album.name),
+                albumOpen = AlbumRoute(album.bucketId, album.name, virtual = false),
                 albumItems = PagedItems(),
                 albumLoading = true,
                 selection = it.selection.clear(),
@@ -171,6 +237,28 @@ class GalleryViewModel(
         }
     }
 
+    /** 打开虚拟图集（置顶卡片 / 媒体类型 / 地点）：条目已在内存中，不分页。 */
+    fun openVirtualAlbum(name: String, items: List<MediaItem>) {
+        albumJob?.cancel()
+        _state.update {
+            it.copy(
+                albumOpen = AlbumRoute(AlbumRoute.VIRTUAL_BUCKET_ID, name, virtual = true),
+                albumItems = PagedItems(
+                    items = items,
+                    nextOffset = items.size,
+                    hasMore = false,
+                    loaded = true,
+                ),
+                albumLoading = false,
+                selection = it.selection.clear(),
+            )
+        }
+    }
+
+    fun openLocationAlbum(album: LocationAlbum) {
+        openVirtualAlbum(album.name, album.items)
+    }
+
     fun closeAlbum() {
         albumJob?.cancel()
         _state.update {
@@ -186,6 +274,7 @@ class GalleryViewModel(
     fun loadMoreAlbum() {
         val s = _state.value
         val route = s.albumOpen ?: return
+        if (route.virtual) return
         if (s.albumLoading || !s.albumItems.hasMore || !s.albumItems.loaded) return
         val offset = s.albumItems.nextOffset
         _state.update { it.copy(albumLoading = true) }
@@ -211,7 +300,7 @@ class GalleryViewModel(
         }
     }
 
-    // ---------- 页签 / 网格密度 ----------
+    // ---------- 页签 / 网格密度 / 相册排序 / 置顶顺序 ----------
 
     fun selectTab(tab: GalleryTab) {
         if (_state.value.tab == tab) return
@@ -231,9 +320,234 @@ class GalleryViewModel(
         preferences.saveAlbumSort(sort)
     }
 
+    fun movePinned(index: Int, delta: Int) {
+        val current = _state.value.pinnedOrder
+        val next = PinnedAlbum.move(current, index, delta)
+        if (next == current) return
+        _state.update { it.copy(pinnedOrder = next) }
+        preferences.savePinnedOrder(next)
+    }
+
+    // ---------- 更多项目：最近删除 / 清理建议 / 地点 / 私密图集 ----------
+
+    fun openExtra(screen: ExtraScreen) {
+        _state.update { it.copy(extraScreen = screen, selection = it.selection.clear()) }
+        when (screen) {
+            ExtraScreen.TRASH -> loadTrash()
+            ExtraScreen.CLEANUP -> loadCleanup()
+            ExtraScreen.LOCATIONS -> loadLocations()
+            ExtraScreen.PRIVATE -> loadPrivate()
+        }
+    }
+
+    fun closeExtra() {
+        privateVault?.clearCache()
+        _state.update { it.copy(extraScreen = null, privatePicking = false, selection = it.selection.clear()) }
+    }
+
+    // ----- 最近删除 -----
+
+    fun loadTrash() {
+        val store = trashStore ?: run {
+            _state.update { it.copy(trashLoaded = true) }
+            return
+        }
+        _state.update { it.copy(trashLoading = true) }
+        workScope.launch {
+            val list = runCatching { store.list() }.getOrNull()
+            _state.update {
+                it.copy(
+                    trash = list ?: it.trash,
+                    trashLoaded = true,
+                    trashLoading = false,
+                )
+            }
+        }
+    }
+
+    /** 系统删除弹窗前把待删媒体复制到应用私有目录，返回副本条目 id。 */
+    suspend fun snapshotForTrash(ids: Set<Long>): List<String> {
+        if (ids.isEmpty()) return emptyList()
+        val store = trashStore ?: return emptyList()
+        val items = itemsForDelete(ids)
+        if (items.isEmpty()) return emptyList()
+        return runCatching { store.snapshot(items) }.getOrDefault(emptyList())
+    }
+
+    /** 用户取消系统删除弹窗时丢弃刚建的副本。 */
+    suspend fun discardTrashSnapshot(entryIds: List<String>) {
+        if (entryIds.isEmpty()) return
+        val store = trashStore ?: return
+        runCatching { store.discard(entryIds) }
+    }
+
+    fun deleteTrash(entryIds: Set<String>) {
+        if (entryIds.isEmpty()) return
+        val store = trashStore ?: return
+        workScope.launch {
+            runCatching { store.delete(entryIds) }
+            loadTrash()
+        }
+    }
+
+    fun emptyTrash() {
+        deleteTrash(_state.value.trash.map { it.id }.toSet())
+    }
+
+    fun restoreTrash(entryIds: Set<String>) {
+        if (entryIds.isEmpty()) return
+        val store = trashStore ?: return
+        workScope.launch {
+            val restored = runCatching { store.restore(entryIds) }.getOrDefault(emptySet())
+            loadTrash()
+            if (restored.isNotEmpty()) refresh()
+        }
+    }
+
+    // ----- 清理建议 -----
+
+    fun setCleanupTab(tab: CleanupTab) {
+        _state.update { it.copy(cleanupTab = tab, selection = it.selection.clear()) }
+    }
+
+    fun loadCleanup() {
+        if (_state.value.cleanupLoading) return
+        _state.update { it.copy(cleanupLoading = true) }
+        workScope.launch {
+            val items = runCatching { repository.loadAllForAlbums() }.getOrNull()
+            _state.update { s ->
+                if (items == null) {
+                    s.copy(cleanupLoading = false, cleanupLoaded = true, error = s.error ?: ERROR_LOAD_ALBUMS)
+                } else {
+                    val visible = items.filterNot { item -> item.id in s.privateSourceIds }
+                    s.copy(
+                        albums = AlbumGrouper.group(items, s.albumSort),
+                        albumsLoaded = true,
+                        totalCount = items.size,
+                        allItems = items,
+                        cleanup = CleanupAdvisor.analyze(visible),
+                        cleanupLoaded = true,
+                        cleanupLoading = false,
+                    )
+                }
+            }
+        }
+    }
+
+    // ----- 地点 -----
+
+    fun loadLocations() {
+        if (_state.value.locationsLoading) return
+        val provider = locationProvider ?: run {
+            _state.update { it.copy(locationsLoaded = true) }
+            return
+        }
+        _state.update { it.copy(locationsLoading = true) }
+        workScope.launch {
+            val items = runCatching { repository.loadAllForAlbums() }.getOrNull()
+            if (items == null) {
+                _state.update { it.copy(locationsLoading = false, locationsLoaded = true, error = it.error ?: ERROR_LOAD_ALBUMS) }
+                return@launch
+            }
+            val visible = items.filterNot { item -> item.id in _state.value.privateSourceIds }
+            val locations = runCatching { provider.readLocations(visible) }.getOrDefault(emptyMap())
+            val grouped = withContext(io) { LocationGrouper.group(visible, locations) }
+            _state.update { s ->
+                s.copy(
+                    albums = AlbumGrouper.group(items, s.albumSort),
+                    albumsLoaded = true,
+                    totalCount = items.size,
+                    allItems = items,
+                    locationAlbums = grouped,
+                    locationsLoaded = true,
+                    locationsLoading = false,
+                )
+            }
+        }
+    }
+
+    // ----- 私密图集 -----
+
+    fun loadPrivate() {
+        val vault = privateVault ?: run {
+            _state.update { it.copy(privateLoaded = true) }
+            return
+        }
+        _state.update { it.copy(privateLoading = true) }
+        workScope.launch {
+            val entries = runCatching { vault.list() }.getOrNull()
+            _state.update { s ->
+                if (entries == null) {
+                    s.copy(privateLoading = false, privateLoaded = true)
+                } else {
+                    s.copy(
+                        privateEntries = entries,
+                        privateSourceIds = entries.map { e -> e.sourceId }.toSet(),
+                        privateLoaded = true,
+                        privateLoading = false,
+                    )
+                }
+            }
+        }
+    }
+
+    fun startPrivatePick() {
+        _state.update { it.copy(privatePicking = true, selection = it.selection.clear()) }
+    }
+
+    fun cancelPrivatePick() {
+        _state.update { it.copy(privatePicking = false, selection = it.selection.clear()) }
+    }
+
+    /**
+     * 把选中媒体加密复制进应用私有目录；返回成功加入的原始媒体 id。
+     * 原始媒体随后由界面层发起系统删除弹窗（不写入最近删除）。
+     */
+    suspend fun addToPrivate(ids: Set<Long>): Set<Long> {
+        if (ids.isEmpty()) return emptySet()
+        val vault = privateVault ?: return emptySet()
+        val items = itemsForDelete(ids)
+        if (items.isEmpty()) return emptySet()
+        val added = runCatching { vault.add(items) }.getOrDefault(emptyList())
+        if (added.isEmpty()) return emptySet()
+        val sourceIds = added.map { it.sourceId }.toSet()
+        _state.update { s ->
+            val entries = (added + s.privateEntries).distinctBy { it.id }.sortedByDescending { it.addedAtSec }
+            s.copy(
+                privateEntries = entries,
+                privateLoaded = true,
+                privateSourceIds = s.privateSourceIds + sourceIds,
+                privatePicking = false,
+                selection = s.selection.clear(),
+            )
+        }
+        return sourceIds
+    }
+
+    fun removePrivateEntries(entryIds: Set<String>) {
+        if (entryIds.isEmpty()) return
+        val vault = privateVault ?: return
+        workScope.launch {
+            runCatching { vault.remove(entryIds) }
+            val entries = runCatching { vault.list() }.getOrNull() ?: _state.value.privateEntries.filterNot { it.id in entryIds }
+            _state.update { s ->
+                s.copy(
+                    privateEntries = entries,
+                    privateSourceIds = entries.map { e -> e.sourceId }.toSet(),
+                )
+            }
+        }
+    }
+
+    suspend fun readPrivateBytes(entry: PrivateEntry): ByteArray? =
+        privateVault?.let { runCatching { it.readBytes(entry) }.getOrNull() }
+
+    suspend fun exportPrivateForPlayback(entry: PrivateEntry): File? =
+        privateVault?.let { runCatching { it.exportForPlayback(entry) }.getOrNull() }
+
     // ---------- 桌面快捷方式 ----------
 
-    /** 桌面长按快捷方式：关闭查看器 / 相册详情 / 多选，跳到对应筛选或页签。 */
+    /** 桌面长按快捷方式：关闭查看器 / 相册详情 / 二级页面 / 多选，跳到对应筛选或页签。 */
     fun applyShortcut(shortcut: LauncherShortcut) {
         _state.update {
             it.copy(
@@ -241,6 +555,8 @@ class GalleryViewModel(
                 albumOpen = null,
                 albumItems = PagedItems(),
                 albumLoading = false,
+                extraScreen = null,
+                privatePicking = false,
                 selection = it.selection.clear(),
             )
         }
@@ -280,6 +596,13 @@ class GalleryViewModel(
         }
     }
 
+    /** 按 id 集合直接设定多选（清理建议的「可删项全选」、私密图集选择器使用）。 */
+    fun selectIds(ids: Collection<Long>) {
+        _state.update { s ->
+            s.copy(selection = if (ids.isEmpty()) s.selection.clear() else s.selection.selectAll(ids))
+        }
+    }
+
     fun clearSelection() {
         _state.update { it.copy(selection = it.selection.clear()) }
     }
@@ -311,7 +634,7 @@ class GalleryViewModel(
                 )
                 val viewer = next.viewer
                 if (viewer != null && viewer.origin == ViewerOrigin.PHOTOS && viewer.itemId == id) {
-                    val remaining = next.photos.items
+                    val remaining = next.visiblePhotos
                     val target = remaining.getOrNull(index) ?: remaining.getOrNull(index - 1)
                     next = next.copy(viewer = target?.let { viewer.copy(itemId = it.id) })
                 }
@@ -329,11 +652,32 @@ class GalleryViewModel(
         _state.update { s ->
             val newPhotos = s.photos.removeIds(ids)
             val newAlbumItems = s.albumItems.removeIds(ids)
+            val remainingAll = s.allItems.filterNot { it.id in ids }
             var next = s.copy(
                 photos = newPhotos,
                 albumItems = newAlbumItems,
+                allItems = remainingAll,
                 selection = s.selection.remove(ids),
                 favorites = favorites,
+                cleanup = if (s.cleanupLoaded) {
+                    CleanupAdvisor.analyze(remainingAll.filterNot { it.id in s.privateSourceIds })
+                } else {
+                    s.cleanup
+                },
+                locationAlbums = s.locationAlbums.mapNotNull { album ->
+                    val rest = album.items.filterNot { it.id in ids }
+                    if (rest.isEmpty()) {
+                        null
+                    } else {
+                        album.copy(
+                            items = rest,
+                            itemCount = rest.size,
+                            coverId = rest.first().id,
+                            coverIsVideo = rest.first().isVideo,
+                            latestSec = rest.first().timelineSec,
+                        )
+                    }
+                },
             )
             val viewer = next.viewer
             if (viewer != null && viewer.itemId in ids) {
@@ -345,8 +689,28 @@ class GalleryViewModel(
             }
             next
         }
+        if (_state.value.trashLoaded) loadTrash()
         // 删除可能让相册计数 / 封面变化
         loadAlbums()
+    }
+
+    /** 按 id 从当前各列表里找出完整媒体记录（删除 / 私密 / 最近删除前使用）。 */
+    fun itemsForDelete(ids: Set<Long>): List<MediaItem> {
+        if (ids.isEmpty()) return emptyList()
+        val s = _state.value
+        val sources = listOf(
+            s.photos.items,
+            s.albumItems.items,
+            s.allItems,
+            s.cleanup.bigFiles,
+            s.cleanup.screenshots,
+            s.cleanup.duplicateRemovable,
+        )
+        return sources.asSequence()
+            .flatten()
+            .filter { it.id in ids }
+            .distinctBy { it.id }
+            .toList()
     }
 
     fun consumeError() {

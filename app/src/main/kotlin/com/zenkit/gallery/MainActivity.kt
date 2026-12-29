@@ -21,6 +21,9 @@ class MainActivity : ComponentActivity() {
                 GalleryViewModel(
                     repository = container.mediaRepository,
                     preferences = container.settingsStore,
+                    locationProvider = container.locationProvider,
+                    trashStore = container.trashStore,
+                    privateVault = container.privateVault,
                 )
             }
         }

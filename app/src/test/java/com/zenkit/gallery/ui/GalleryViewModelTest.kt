@@ -78,11 +78,14 @@ private class FakeRepository(initial: List<MediaItem>) : MediaRepository {
 private class FakePreferences(
     initialColumns: Int = GridColumns.DEFAULT.columns,
     initialAlbumSort: AlbumSort = AlbumSort.DEFAULT,
+    initialPinnedOrder: List<com.zenkit.gallery.domain.PinnedAlbum> = com.zenkit.gallery.domain.PinnedAlbum.DEFAULT_ORDER,
 ) : GalleryPreferences {
     var columns: Int = initialColumns
     val saved = mutableListOf<Int>()
     var albumSort: AlbumSort = initialAlbumSort
     val savedAlbumSorts = mutableListOf<AlbumSort>()
+    var pinnedOrder: List<com.zenkit.gallery.domain.PinnedAlbum> = initialPinnedOrder
+    val savedPinnedOrders = mutableListOf<List<com.zenkit.gallery.domain.PinnedAlbum>>()
 
     override fun loadColumns(): Int = columns
 
@@ -96,6 +99,13 @@ private class FakePreferences(
     override fun saveAlbumSort(sort: AlbumSort) {
         albumSort = sort
         savedAlbumSorts += sort
+    }
+
+    override fun loadPinnedOrder(): List<com.zenkit.gallery.domain.PinnedAlbum> = pinnedOrder
+
+    override fun savePinnedOrder(order: List<com.zenkit.gallery.domain.PinnedAlbum>) {
+        pinnedOrder = order
+        savedPinnedOrders += order
     }
 }
 

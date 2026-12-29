@@ -20,6 +20,8 @@ data class MediaItem(
     val relativePath: String,
     /** 拍摄时间（毫秒，来自 MediaStore DATE_TAKEN）；未知时为 0。 */
     val dateTakenMs: Long = 0L,
+    /** 是否为实况照片 / 动态照片（来自 MediaStore XMP 中的 MotionPhoto / MicroVideo 标记）。 */
+    val isMotionPhoto: Boolean = false,
 ) {
     /** 时间线分组与排序使用的秒级时间：优先拍摄时间，缺失时回退到入库时间 date_added。 */
     val timelineSec: Long

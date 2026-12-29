@@ -6,4 +6,6 @@ interface GalleryPreferences {
     fun saveColumns(columns: Int)
     fun loadAlbumSort(): AlbumSort
     fun saveAlbumSort(sort: AlbumSort)
+    fun loadPinnedOrder(): List<PinnedAlbum>
+    fun savePinnedOrder(order: List<PinnedAlbum>)
 }

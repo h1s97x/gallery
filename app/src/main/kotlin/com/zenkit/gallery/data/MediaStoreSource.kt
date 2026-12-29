@@ -170,6 +170,9 @@ class MediaStoreSource(
             @Suppress("DEPRECATION")
             columns += MediaStore.MediaColumns.DATA
         }
+        if (sdkInt >= 30) {
+            columns += MediaStore.MediaColumns.XMP
+        }
         return columns.toTypedArray()
     }
 
@@ -188,6 +191,7 @@ class MediaStoreSource(
         val bucketIdCol = cursor.getColumnIndex(MediaStore.Images.ImageColumns.BUCKET_ID)
         val bucketNameCol = cursor.getColumnIndex(MediaStore.Images.ImageColumns.BUCKET_DISPLAY_NAME)
         val pathCol = cursor.getColumnIndex(if (sdkInt >= 29) MediaStore.MediaColumns.RELATIVE_PATH else "_data")
+        val xmpCol = if (sdkInt >= 30) cursor.getColumnIndex("xmp") else -1
 
         val items = ArrayList<MediaItem>(cursor.count)
         while (cursor.moveToNext()) {
@@ -213,9 +217,18 @@ class MediaStoreSource(
                 bucketName = cursor.stringAt(bucketNameCol, ""),
                 relativePath = relativePath,
                 dateTakenMs = cursor.longAt(dateTakenCol, 0L),
+                isMotionPhoto = if (isVideo) false else looksLikeMotionPhoto(cursor.stringAt(xmpCol, "")),
             )
         }
         return items
+    }
+
+    /** Motion Photo / 实况照片在 XMP 中带有 GCamera:MicroVideo 或 MotionPhoto 标记。 */
+    private fun looksLikeMotionPhoto(xmp: String): Boolean {
+        if (xmp.isBlank()) return false
+        return xmp.contains("MotionPhoto", ignoreCase = true) ||
+            xmp.contains("MicroVideo", ignoreCase = true) ||
+            xmp.contains("GCamera", ignoreCase = true)
     }
 
     private fun legacyRelativePath(filePath: String): String {

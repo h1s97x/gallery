@@ -1,6 +1,6 @@
 # Changelog
 
-All notable changes to ZenKit Gallery will be documented in this file.
+All notable changes to 相册 will be documented in this file.
 
 The format is based on Keep a Changelog.
 
@@ -27,6 +27,8 @@ The format is based on Keep a Changelog.
 - 通用组件：`Modifier.pressBounce` 按压回弹、`SelectionMark` 选择圈弹入、`ShimmerBox` 缩略图闪光占位、`RoundIconButton` 圆形图标按钮（支持刷新图标旋转）、`EmptyState` 弹入空状态、`InfoRow` 信息行。
 - 主题图标单色层：新增 `mipmap-xxxhdpi/ic_launcher_monochrome.png`（由前景层 alpha 生成的黑色剪影，保留山景与圆点镂空），`mipmap-anydpi-v26/ic_launcher.xml` 与 `ic_launcher_round.xml` 增加 `<monochrome>`，对齐 ZenKit v2 规范中 API 33+ 主题图标要求（ZenKit v2 图标包不含 `gallery`，颜色仍沿用 v1 粉色图标）。
 - 冷启动窗口底色：新增 `values/colors.xml` / `values-night/colors.xml` 的 `gallery_window_background`（浅色 `#E3E4E6` / 深色 `#1E1E20`），`Theme.ZenKitGallery` 设置 `android:windowBackground`，与时间线深浅底色一致，避免冷启动白闪；用法与套件内 calculator / clock 一致。
+- 部分访问识别与管理入口：`PermissionPolicy` 新增 `AccessLevel`（NONE / PARTIAL / FULL）、`accessLevel()`、`hasPartialAccess()`；Android 14+ 仅授予所选照片时，照片页与相册页顶部显示「仅可访问所选照片 · 管理」提示条（`PartialAccessBanner`），点按重新唤起系统权限 / 照片选择器；权限级别变化（全部 ↔ 部分）返回前台时自动重载列表。
+- 收藏筛选解除 800 项上限：新增 `FavoritesPaging` 内存分页器，`MediaStoreSource`「收藏」筛选不再把收藏 id 拼进 SQL `IN` 子句，改为读取候选媒体后在内存中过滤分页，任意数量收藏均可完整显示。
 
 ### Changed
 

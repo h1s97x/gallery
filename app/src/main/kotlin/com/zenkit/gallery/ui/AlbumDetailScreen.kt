@@ -60,10 +60,13 @@ fun AlbumDetailScreen(
     BackHandler {
         if (state.selection.active) onClearSelection() else onBack()
     }
-    val album = remember(state.albums, route.bucketId) { state.albums.firstOrNull { it.bucketId == route.bucketId } }
-    val items = state.albumItems.items
+    val album = remember(state.albums, route.bucketId, route.virtual) {
+        if (route.virtual) null else state.albums.firstOrNull { it.bucketId == route.bucketId }
+    }
+    val items = state.visibleAlbumItems
     val allSelected = items.isNotEmpty() && state.selection.selected.containsAll(items.map { it.id })
     val subtitle = when {
+        route.virtual -> "${items.size} 项"
         !state.albumItems.loaded && state.albumLoading -> "正在读取…"
         album != null -> "${album.itemCount} 项"
         else -> "${items.size} 项"

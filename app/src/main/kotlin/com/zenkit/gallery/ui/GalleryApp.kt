@@ -113,6 +113,7 @@ private fun GalleryContent(viewModel: GalleryViewModel, imageLoader: MediaImageL
     var accessLevel by remember { mutableStateOf(mediaAccessLevel(context)) }
     var denied by remember { mutableStateOf(false) }
     var pendingDelete by remember { mutableStateOf<Set<Long>>(emptySet()) }
+    var pendingDeleteEntryIds by remember { mutableStateOf<List<String>>(emptyList()) }
     val granted = accessLevel != AccessLevel.NONE
     val partialAccess = accessLevel == AccessLevel.PARTIAL
 
@@ -153,30 +154,61 @@ private fun GalleryContent(viewModel: GalleryViewModel, imageLoader: MediaImageL
         ActivityResultContracts.StartIntentSenderForResult(),
     ) { result ->
         val ids = pendingDelete
+        val entryIds = pendingDeleteEntryIds
         pendingDelete = emptySet()
+        pendingDeleteEntryIds = emptyList()
         if (result.resultCode == Activity.RESULT_OK && ids.isNotEmpty()) {
             imageLoader.evict(ids)
             viewModel.onDeleteConfirmed(ids)
             scope.launch { snackbarHostState.showSnackbar("已删除 ${ids.size} 项") }
+        } else if (entryIds.isNotEmpty()) {
+            // 用户取消系统删除弹窗：丢弃刚写入最近删除的副本，避免「还在却进了回收站」
+            scope.launch { viewModel.discardTrashSnapshot(entryIds) }
         }
     }
 
-    val requestDelete: (Set<Long>) -> Unit = { ids ->
-        if (ids.isNotEmpty()) {
-            if (!viewModel.canSystemDelete) {
-                scope.launch {
-                    snackbarHostState.showSnackbar(GalleryViewModel.MSG_DELETE_UNSUPPORTED)
-                }
-            } else {
-                val items = (state.photos.items + state.albumItems.items)
-                    .distinctBy { it.id }
-                    .filter { it.id in ids }
-                if (items.isNotEmpty()) {
-                    val sender = createDeleteRequest(context, items.map { Uri.parse(it.contentUri) })
-                    pendingDelete = ids
-                    deleteLauncher.launch(IntentSenderRequest.Builder(sender).build())
-                }
+    fun requestDelete(ids: Set<Long>, toTrash: Boolean = true) {
+        if (ids.isEmpty()) return
+        if (!viewModel.canSystemDelete) {
+            scope.launch {
+                snackbarHostState.showSnackbar(GalleryViewModel.MSG_DELETE_UNSUPPORTED)
             }
+            return
+        }
+        scope.launch {
+            val entryIds = if (toTrash) viewModel.snapshotForTrash(ids) else emptyList()
+            val items = viewModel.itemsForDelete(ids)
+            if (items.isEmpty()) {
+                if (entryIds.isNotEmpty()) viewModel.discardTrashSnapshot(entryIds)
+                return@launch
+            }
+            val sender = createDeleteRequest(context, items.map { Uri.parse(it.contentUri) })
+            pendingDelete = ids
+            pendingDeleteEntryIds = entryIds
+            deleteLauncher.launch(IntentSenderRequest.Builder(sender).build())
+        }
+    }
+
+    // 私密图集：先加密复制进应用私有目录，再请求系统删除原始文件（不写入最近删除）
+    fun confirmPrivateAdd() {
+        val selected = viewModel.state.value.selection.selected
+        if (selected.isEmpty()) return
+        scope.launch {
+            val added = viewModel.addToPrivate(selected)
+            if (added.isEmpty()) {
+                snackbarHostState.showSnackbar("加入私密图集失败，请检查存储空间后重试")
+                return@launch
+            }
+            if (!viewModel.canSystemDelete) {
+                snackbarHostState.showSnackbar("已加密保存到私密图集；当前系统版本无法自动移除原文件，请前往系统相册删除")
+                return@launch
+            }
+            val items = viewModel.itemsForDelete(added)
+            if (items.isEmpty()) return@launch
+            pendingDelete = added
+            pendingDeleteEntryIds = emptyList()
+            val sender = createDeleteRequest(context, items.map { Uri.parse(it.contentUri) })
+            deleteLauncher.launch(IntentSenderRequest.Builder(sender).build())
         }
     }
 
@@ -208,15 +240,16 @@ private fun GalleryContent(viewModel: GalleryViewModel, imageLoader: MediaImageL
                     modifier = Modifier.fillMaxSize(),
                     containerColor = palette.background,
                     bottomBar = {
-                        if (viewer == null) {
+                        if (viewer == null && state.extraScreen == null) {
                             GalleryBottomBar(tab = state.tab, onSelect = viewModel::selectTab)
                         }
                     },
                 ) { innerPadding ->
                     Box(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
                         val albumRoute = state.albumOpen
-                        if (albumRoute != null) {
-                            AlbumDetailScreen(
+                        val extra = state.extraScreen
+                        when {
+                            albumRoute != null -> AlbumDetailScreen(
                                 state = state,
                                 route = albumRoute,
                                 gridState = albumGridState,
@@ -229,44 +262,92 @@ private fun GalleryContent(viewModel: GalleryViewModel, imageLoader: MediaImageL
                                 onSelectAll = viewModel::selectAll,
                                 onDeleteSelected = { requestDelete(state.selection.selected) },
                             )
-                        } else {
-                            // 照片 / 相册页签切换：淡入 + 微视差横移
-                            AnimatedContent(
-                                targetState = state.tab,
-                                transitionSpec = {
-                                    val forward = targetState.ordinal > initialState.ordinal
-                                    (fadeIn(GalleryMotion.mediumTween()) +
-                                        slideInHorizontally(GalleryMotion.mediumTween()) { if (forward) it / 10 else -it / 10 }) togetherWith
-                                        (fadeOut(GalleryMotion.fastTween()) +
-                                            slideOutHorizontally(GalleryMotion.fastTween()) { if (forward) -it / 12 else it / 12 })
-                                },
-                                label = "tabContent",
-                            ) { tab ->
-                                when (tab) {
-                                    GalleryTab.PHOTOS -> PhotosScreen(
-                                        state = state,
-                                        gridState = photosGridState,
-                                        onFilter = viewModel::selectFilter,
-                                        onRefresh = viewModel::refresh,
-                                        onColumns = viewModel::setColumns,
-                                        onLoadMore = viewModel::loadMorePhotos,
-                                        onOpen = { viewModel.openViewer(ViewerOrigin.PHOTOS, it.id) },
-                                        onLongPress = { viewModel.startSelection(it.id) },
-                                        onToggleSelect = { viewModel.toggleSelection(it.id) },
-                                        onClearSelection = viewModel::clearSelection,
-                                        onSelectAll = viewModel::selectAll,
-                                        onDeleteSelected = { requestDelete(state.selection.selected) },
-                                        partialAccess = partialAccess,
-                                        onManageAccess = { permissionLauncher.launch(permissions) },
-                                    )
-                                    GalleryTab.ALBUMS -> AlbumsScreen(
-                                        state = state,
-                                        onOpenAlbum = { viewModel.openAlbum(it) },
-                                        onRefresh = viewModel::loadAlbums,
-                                        onSort = viewModel::setAlbumSort,
-                                        partialAccess = partialAccess,
-                                        onManageAccess = { permissionLauncher.launch(permissions) },
-                                    )
+                            extra != null -> when (extra) {
+                                ExtraScreen.TRASH -> TrashScreen(
+                                    state = state,
+                                    onClose = viewModel::closeExtra,
+                                    onRestore = viewModel::restoreTrash,
+                                    onDelete = viewModel::deleteTrash,
+                                    onEmpty = viewModel::emptyTrash,
+                                )
+                                ExtraScreen.CLEANUP -> CleanupScreen(
+                                    state = state,
+                                    onClose = viewModel::closeExtra,
+                                    onTab = viewModel::setCleanupTab,
+                                    onToggleSelect = { viewModel.toggleSelection(it.id) },
+                                    onSelectIds = viewModel::selectIds,
+                                    onClearSelection = viewModel::clearSelection,
+                                    onDeleteSelected = { requestDelete(viewModel.state.value.selection.selected) },
+                                )
+                                ExtraScreen.LOCATIONS -> LocationsScreen(
+                                    state = state,
+                                    onClose = viewModel::closeExtra,
+                                    onOpenAlbum = viewModel::openLocationAlbum,
+                                )
+                                ExtraScreen.PRIVATE -> PrivateAlbumScreen(
+                                    state = state,
+                                    onClose = viewModel::closeExtra,
+                                    onStartPick = viewModel::startPrivatePick,
+                                    onCancelPick = viewModel::cancelPrivatePick,
+                                    onToggleSelect = { viewModel.toggleSelection(it.id) },
+                                    onSelectIds = viewModel::selectIds,
+                                    onClearSelection = viewModel::clearSelection,
+                                    onConfirmAdd = { confirmPrivateAdd() },
+                                    onRemove = viewModel::removePrivateEntries,
+                                    onReadBytes = viewModel::readPrivateBytes,
+                                    onExportPlayback = viewModel::exportPrivateForPlayback,
+                                )
+                            }
+                            else -> {
+                                // 照片 / 相册页签切换：淡入 + 微视差横移
+                                AnimatedContent(
+                                    targetState = state.tab,
+                                    transitionSpec = {
+                                        val forward = targetState.ordinal > initialState.ordinal
+                                        (fadeIn(GalleryMotion.mediumTween()) +
+                                            slideInHorizontally(GalleryMotion.mediumTween()) { if (forward) it / 10 else -it / 10 }) togetherWith
+                                            (fadeOut(GalleryMotion.fastTween()) +
+                                                slideOutHorizontally(GalleryMotion.fastTween()) { if (forward) -it / 12 else it / 12 })
+                                    },
+                                    label = "tabContent",
+                                ) { tab ->
+                                    when (tab) {
+                                        GalleryTab.PHOTOS -> PhotosScreen(
+                                            state = state,
+                                            gridState = photosGridState,
+                                            onFilter = viewModel::selectFilter,
+                                            onRefresh = viewModel::refresh,
+                                            onColumns = viewModel::setColumns,
+                                            onLoadMore = viewModel::loadMorePhotos,
+                                            onOpen = { viewModel.openViewer(ViewerOrigin.PHOTOS, it.id) },
+                                            onLongPress = { viewModel.startSelection(it.id) },
+                                            onToggleSelect = { viewModel.toggleSelection(it.id) },
+                                            onClearSelection = viewModel::clearSelection,
+                                            onSelectAll = viewModel::selectAll,
+                                            onDeleteSelected = { requestDelete(state.selection.selected) },
+                                            onCycleScale = viewModel::cycleTimelineScale,
+                                            onZoomIn = viewModel::zoomInTimeline,
+                                            onZoomOut = viewModel::zoomOutTimeline,
+                                            onSetScale = viewModel::setTimelineScale,
+                                            onToggleImmersive = viewModel::toggleImmersive,
+                                            onToggleDateHeaders = viewModel::toggleDateHeaders,
+                                            onEnterSelection = viewModel::enterSelection,
+                                            onOpenBucket = { name, items -> viewModel.openVirtualAlbum(name, items) },
+                                            partialAccess = partialAccess,
+                                            onManageAccess = { permissionLauncher.launch(permissions) },
+                                        )
+                                        GalleryTab.ALBUMS -> AlbumsScreen(
+                                            state = state,
+                                            onOpenAlbum = { viewModel.openAlbum(it) },
+                                            onOpenVirtualAlbum = { name, items -> viewModel.openVirtualAlbum(name, items) },
+                                            onMovePinned = viewModel::movePinned,
+                                            onOpenExtra = viewModel::openExtra,
+                                            onRefresh = viewModel::loadAlbums,
+                                            onSort = viewModel::setAlbumSort,
+                                            partialAccess = partialAccess,
+                                            onManageAccess = { permissionLauncher.launch(permissions) },
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -304,6 +385,8 @@ private fun GalleryContent(viewModel: GalleryViewModel, imageLoader: MediaImageL
                             items = list,
                             startId = shown.itemId,
                             favorites = state.favorites,
+                            scale = state.timelineScale,
+                            onScaleChange = viewModel::setTimelineScale,
                             onClose = viewModel::closeViewer,
                             onToggleFavorite = { viewModel.toggleFavorite(it.id) },
                             onDelete = { item -> requestDelete(setOf(item.id)) },

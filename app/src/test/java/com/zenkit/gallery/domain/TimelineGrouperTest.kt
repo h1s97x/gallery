@@ -72,6 +72,38 @@ class TimelineGrouperTest {
     }
 
     @Test
+    fun takenTimeOverridesDateAddedForGroupingAndSorting() {
+        // 同一天导入的旧照片：date_added 都是今天，拍摄时间分别是去年和本月
+        val nowSec = epochSec(LocalDateTime.of(2026, 12, 28, 9, 0))
+        val oldPhoto = sampleItem(
+            1,
+            dateAddedSec = nowSec,
+            dateTakenMs = epochSec(LocalDateTime.of(2025, 5, 1, 8, 0)) * 1000L,
+        )
+        val recentPhoto = sampleItem(
+            2,
+            dateAddedSec = nowSec - 3600,
+            dateTakenMs = epochSec(LocalDateTime.of(2026, 12, 20, 12, 0)) * 1000L + 500L,
+        )
+        val noTaken = sampleItem(3, dateAddedSec = nowSec - 7200)
+
+        val days = TimelineGrouper.group(listOf(oldPhoto, recentPhoto, noTaken), zone, nowMillis)
+        assertEquals(
+            listOf("今天", "12月20日 周日", "2025年5月1日 周四"),
+            days.map { it.title },
+        )
+        assertEquals(listOf(3L), days[0].items.map { it.id })
+        assertEquals(listOf(2L), days[1].items.map { it.id })
+        assertEquals(listOf(1L), days[2].items.map { it.id })
+
+        // 排序按拍摄时间倒序，而不是 date_added
+        val sorted = TimelineGrouper.sortNewestFirst(listOf(oldPhoto, recentPhoto, noTaken))
+        assertEquals(listOf(3L, 2L, 1L), sorted.map { it.id })
+        assertEquals(nowSec - 7200, noTaken.timelineSec, "缺少拍摄时间时回退 date_added")
+        assertEquals(epochSec(LocalDateTime.of(2026, 12, 20, 12, 0)), recentPhoto.timelineSec, "毫秒向下取整到秒")
+    }
+
+    @Test
     fun sameTimestampOrdersByIdDesc() {
         val a = sampleItem(10, dateAddedSec = 1_700_000_000L)
         val b = sampleItem(11, dateAddedSec = 1_700_000_000L)

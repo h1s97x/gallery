@@ -18,7 +18,13 @@ data class MediaItem(
     val bucketId: Long,
     val bucketName: String,
     val relativePath: String,
+    /** 拍摄时间（毫秒，来自 MediaStore DATE_TAKEN）；未知时为 0。 */
+    val dateTakenMs: Long = 0L,
 ) {
+    /** 时间线分组与排序使用的秒级时间：优先拍摄时间，缺失时回退到入库时间 date_added。 */
+    val timelineSec: Long
+        get() = if (dateTakenMs > 0L) dateTakenMs / 1000L else dateAddedSec
+
     /** 对应的 MediaStore content URI，用于缩略图、解码与删除请求。 */
     val contentUri: String
         get() = if (isVideo) {

@@ -23,7 +23,7 @@ object TimelineGrouper {
         val today = Instant.ofEpochMilli(nowMillis).atZone(zone).toLocalDate()
         val grouped = LinkedHashMap<Long, MutableList<MediaItem>>()
         for (item in sortNewestFirst(items)) {
-            val date = Instant.ofEpochSecond(item.dateAddedSec).atZone(zone).toLocalDate()
+            val date = Instant.ofEpochSecond(item.timelineSec).atZone(zone).toLocalDate()
             grouped.getOrPut(date.toEpochDay()) { ArrayList() }.add(item)
         }
         return grouped.map { (epochDay, list) ->
@@ -35,8 +35,9 @@ object TimelineGrouper {
         }
     }
 
+    /** 时间倒序：优先拍摄时间（EXIF / DATE_TAKEN），缺失时回退到 date_added，同秒按 id 倒序。 */
     fun sortNewestFirst(items: List<MediaItem>): List<MediaItem> =
-        items.sortedWith(compareByDescending<MediaItem> { it.dateAddedSec }.thenByDescending { it.id })
+        items.sortedWith(compareByDescending<MediaItem> { it.timelineSec }.thenByDescending { it.id })
 
     fun dayTitle(date: LocalDate, today: LocalDate): String {
         val diffDays = today.toEpochDay() - date.toEpochDay()

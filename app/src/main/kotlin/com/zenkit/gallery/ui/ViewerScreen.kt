@@ -233,7 +233,7 @@ private fun BoxScope.ViewerTopBar(
                 label = "viewerTitle",
             ) {
                 Text(
-                    text = MediaFormatter.formatDateTime(item.dateAddedSec),
+                    text = MediaFormatter.formatDateTime(item.timelineSec),
                     color = Color.White,
                     fontSize = 15.sp,
                     fontWeight = FontWeight.SemiBold,
@@ -845,6 +845,7 @@ private fun MediaInfoSheet(
         add("尺寸" to infoDimensionsText(item))
         if (item.isVideo) add("时长" to MediaFormatter.formatDuration(item.durationMs))
         add("大小" to MediaFormatter.formatSize(item.sizeBytes))
+        if (item.dateTakenMs > 0L) add("拍摄时间" to MediaFormatter.formatDateTime(item.dateTakenMs / 1000L))
         add("添加时间" to MediaFormatter.formatDateTime(item.dateAddedSec))
         add("修改时间" to MediaFormatter.formatDateTime(item.dateModifiedSec))
         add("所在相册" to item.albumLabel)

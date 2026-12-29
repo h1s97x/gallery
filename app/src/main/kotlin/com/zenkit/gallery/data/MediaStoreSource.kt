@@ -150,12 +150,13 @@ class MediaStoreSource(
     }
 
     private fun projection(): Array<String> {
-        val columns = ArrayList<String>(13)
+        val columns = ArrayList<String>(14)
         columns += MediaStore.MediaColumns._ID
         columns += MediaStore.MediaColumns.DISPLAY_NAME
         columns += MediaStore.MediaColumns.MIME_TYPE
         columns += MediaStore.MediaColumns.DATE_ADDED
         columns += MediaStore.MediaColumns.DATE_MODIFIED
+        columns += MediaStore.MediaColumns.DATE_TAKEN
         columns += MediaStore.MediaColumns.SIZE
         columns += MediaStore.MediaColumns.WIDTH
         columns += MediaStore.MediaColumns.HEIGHT
@@ -178,6 +179,7 @@ class MediaStoreSource(
         val mimeCol = cursor.getColumnIndex(MediaStore.MediaColumns.MIME_TYPE)
         val dateAddedCol = cursor.getColumnIndex(MediaStore.MediaColumns.DATE_ADDED)
         val dateModifiedCol = cursor.getColumnIndex(MediaStore.MediaColumns.DATE_MODIFIED)
+        val dateTakenCol = cursor.getColumnIndex(MediaStore.MediaColumns.DATE_TAKEN)
         val sizeCol = cursor.getColumnIndex(MediaStore.MediaColumns.SIZE)
         val widthCol = cursor.getColumnIndex(MediaStore.MediaColumns.WIDTH)
         val heightCol = cursor.getColumnIndex(MediaStore.MediaColumns.HEIGHT)
@@ -210,6 +212,7 @@ class MediaStoreSource(
                 bucketId = cursor.longAt(bucketIdCol, 0L),
                 bucketName = cursor.stringAt(bucketNameCol, ""),
                 relativePath = relativePath,
+                dateTakenMs = cursor.longAt(dateTakenCol, 0L),
             )
         }
         return items

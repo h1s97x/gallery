@@ -11,6 +11,7 @@ fun sampleItem(
     bucketName: String = "Camera",
     durationMs: Long = if (isVideo) 65_000L else 0L,
     name: String = if (isVideo) "VID_$id.mp4" else "IMG_$id.jpg",
+    dateTakenMs: Long = 0L,
 ): MediaItem = MediaItem(
     id = id,
     isVideo = isVideo,
@@ -25,4 +26,5 @@ fun sampleItem(
     bucketId = bucketId,
     bucketName = bucketName,
     relativePath = "DCIM/$bucketName/",
+    dateTakenMs = dateTakenMs,
 )

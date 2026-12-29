@@ -45,11 +45,13 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
+import com.zenkit.gallery.domain.AdaptiveLayout
 import com.zenkit.gallery.domain.MediaItem
 import com.zenkit.gallery.domain.SelectionState
 import com.zenkit.gallery.domain.TimelineDay
@@ -230,6 +232,7 @@ fun MediaGrid(
 ) {
     val palette = LocalGalleryPalette.current
     val totalItems = remember(days) { days.sumOf { it.items.size } }
+    val effectiveColumns = AdaptiveLayout.photoColumns(LocalConfiguration.current.screenWidthDp, columns)
 
     val endReached by remember {
         derivedStateOf {
@@ -244,7 +247,7 @@ fun MediaGrid(
     }
 
     LazyVerticalGrid(
-        columns = GridCells.Fixed(columns),
+        columns = GridCells.Fixed(effectiveColumns),
         state = gridState,
         modifier = modifier.fillMaxSize(),
         horizontalArrangement = Arrangement.spacedBy(3.dp),
@@ -279,7 +282,7 @@ fun MediaGrid(
                         .animateItem(
                             fadeInSpec = tween(
                                 durationMillis = 240,
-                                delayMillis = if (index < columns * 3) (index % columns) * 24 else 0,
+                                delayMillis = if (index < effectiveColumns * 3) (index % effectiveColumns) * 24 else 0,
                                 easing = GalleryMotion.StandardEasing,
                             ),
                             fadeOutSpec = tween(160),

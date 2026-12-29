@@ -50,12 +50,14 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.zenkit.gallery.domain.AdaptiveLayout
 import com.zenkit.gallery.domain.Album
 import com.zenkit.gallery.domain.AlbumSort
 import com.zenkit.gallery.ui.components.EmptyState
@@ -209,8 +211,9 @@ fun AlbumsScreen(
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun AlbumsGrid(albums: List<Album>, onOpenAlbum: (Album) -> Unit) {
+    val columns = AdaptiveLayout.albumColumns(LocalConfiguration.current.screenWidthDp)
     LazyVerticalGrid(
-        columns = GridCells.Fixed(2),
+        columns = GridCells.Fixed(columns),
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 10.dp, bottom = 24.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -218,7 +221,7 @@ private fun AlbumsGrid(albums: List<Album>, onOpenAlbum: (Album) -> Unit) {
     ) {
         itemsIndexed(items = albums, key = { _, album -> album.bucketId }) { index, album ->
             val delay = if (index < 10) {
-                (index % 2) * 30 + (index / 2) * 24
+                (index % columns) * 30 + (index / columns) * 24
             } else {
                 0
             }

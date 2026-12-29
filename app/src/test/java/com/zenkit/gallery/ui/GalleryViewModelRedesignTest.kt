@@ -25,6 +25,8 @@ private class FakeTrashStore : TrashStore {
     val discarded = mutableListOf<List<String>>()
     val deleted = mutableListOf<Set<String>>()
     var restoreResult: Set<String>? = null
+    var throwOnList = false
+    var throwOnRestore = false
 
     override suspend fun snapshot(items: List<MediaItem>): List<String> {
         snapshotCalls++
@@ -51,7 +53,10 @@ private class FakeTrashStore : TrashStore {
         entries.removeAll { it.id in entryIds }
     }
 
-    override suspend fun list(): List<TrashEntry> = entries.sortedByDescending { it.deletedAtSec }
+    override suspend fun list(): List<TrashEntry> {
+        if (throwOnList) throw IllegalStateException("trash list boom")
+        return entries.sortedByDescending { it.deletedAtSec }
+    }
 
     override suspend fun delete(entryIds: Set<String>) {
         deleted += entryIds
@@ -59,6 +64,7 @@ private class FakeTrashStore : TrashStore {
     }
 
     override suspend fun restore(entryIds: Set<String>): Set<String> {
+        if (throwOnRestore) throw IllegalStateException("trash restore boom")
         val result = restoreResult ?: entryIds.filter { id -> entries.any { it.id == id } }.toSet()
         entries.removeAll { it.id in result }
         return result
@@ -73,8 +79,13 @@ private class FakePrivateVault : PrivateVault {
     var throwOnRead = false
     var readResult: ByteArray? = null
     var playbackFile: File? = null
+    var throwOnList = false
+    var throwOnRestore = false
 
-    override suspend fun list(): List<PrivateEntry> = entries.toList()
+    override suspend fun list(): List<PrivateEntry> {
+        if (throwOnList) throw IllegalStateException("vault list boom")
+        return entries.toList()
+    }
 
     override suspend fun add(items: List<MediaItem>): List<PrivateEntry> {
         if (failAdd) throw IllegalStateException("vault add boom")
@@ -103,6 +114,7 @@ private class FakePrivateVault : PrivateVault {
     var restoreResult: Set<String>? = null
 
     override suspend fun restore(entryIds: Set<String>): Set<String> {
+        if (throwOnRestore) throw IllegalStateException("vault restore boom")
         val result = restoreResult ?: entryIds.filter { id -> entries.any { it.id == id } }.toSet()
         entries.removeAll { it.id in result }
         return result
@@ -122,8 +134,10 @@ private class FakePrivateVault : PrivateVault {
 
 private class FakeLocationProvider(private val points: Map<Long, GeoPoint>) : LocationProvider {
     var reads = 0
+    var throwOnRead = false
     override suspend fun readLocations(items: List<MediaItem>): Map<Long, GeoPoint> {
         reads++
+        if (throwOnRead) throw IllegalStateException("location boom")
         return points
     }
 }
@@ -823,5 +837,180 @@ class GalleryViewModelRedesignTest {
         vm.cancelPrivatePick()
         assertFalse(vm.state.value.privatePicking)
         assertFalse(vm.state.value.selection.active)
+    }
+
+    @Test
+    fun loadFailuresForCleanupLocationsAndAlbumsSurfaceErrors() = runTest {
+        val repo = FakeRepository((1L..70L).map { sampleItem(it, bucketId = 100L, bucketName = "Camera") })
+        val provider = FakeLocationProvider(emptyMap())
+        val vm = newViewModel(repo, locations = provider)
+        vm.refresh()
+
+        repo.failAlbums = true
+        vm.openExtra(ExtraScreen.CLEANUP)
+        var state = vm.state.value
+        assertEquals(GalleryViewModel.ERROR_LOAD_ALBUMS, state.error)
+        assertTrue(state.cleanupLoaded)
+        assertFalse(state.cleanupLoading)
+        vm.consumeError()
+
+        vm.openExtra(ExtraScreen.LOCATIONS)
+        state = vm.state.value
+        assertEquals(GalleryViewModel.ERROR_LOAD_ALBUMS, state.error)
+        assertTrue(state.locationsLoaded)
+        assertFalse(state.locationsLoading)
+        assertEquals(0, provider.reads, "媒体扫描失败时不读取地点")
+        vm.consumeError()
+        repo.failAlbums = false
+
+        val album = vm.state.value.albums.single()
+        repo.failNextPage = true
+        vm.openAlbum(album)
+        state = vm.state.value
+        assertEquals(GalleryViewModel.ERROR_LOAD_PHOTOS, state.error)
+        assertFalse(state.albumLoading)
+        assertTrue(state.albumItems.items.isEmpty())
+        vm.consumeError()
+
+        vm.openAlbum(album)
+        assertEquals(60, vm.state.value.albumItems.items.size)
+        repo.failNextPage = true
+        vm.loadMoreAlbum()
+        state = vm.state.value
+        assertEquals(GalleryViewModel.ERROR_LOAD_MORE, state.error)
+        assertFalse(state.albumLoading)
+        assertEquals(60, state.albumItems.items.size)
+        vm.consumeError()
+
+        vm.loadMoreAlbum()
+        state = vm.state.value
+        assertEquals(70, state.albumItems.items.size)
+        assertNull(state.error)
+    }
+
+    @Test
+    fun storeAndProviderFailuresFallBackGracefully() = runTest {
+        val repo = FakeRepository((1L..3L).map { sampleItem(it) })
+        val trash = FakeTrashStore()
+        val provider = FakeLocationProvider(mapOf(1L to GeoPoint(31.23, 121.47)))
+        trash.throwOnList = true
+        val vm = newViewModel(repo, locations = provider, trash = trash)
+        vm.refresh()
+        vm.openExtra(ExtraScreen.TRASH)
+        var state = vm.state.value
+        assertTrue(state.trashLoaded)
+        assertFalse(state.trashLoading)
+        assertTrue(state.trash.isEmpty())
+
+        trash.throwOnList = false
+        vm.snapshotForTrash(setOf(1L, 2L))
+        vm.loadTrash()
+        assertEquals(listOf("t-2", "t-1"), vm.state.value.trash.map { it.id })
+
+        trash.throwOnRestore = true
+        vm.restoreTrash(setOf("t-1"))
+        assertEquals(GalleryViewModel.MSG_TRASH_RESTORE_FAILED, vm.state.value.message)
+        assertEquals(listOf("t-2", "t-1"), vm.state.value.trash.map { it.id })
+        vm.consumeMessage()
+
+        trash.throwOnRestore = false
+        trash.restoreResult = setOf("t-1")
+        vm.restoreTrash(setOf("t-1", "t-2"))
+        assertEquals("已恢复 1 项到系统相册，1 项失败", vm.state.value.message)
+        assertEquals(listOf("t-2"), vm.state.value.trash.map { it.id })
+        vm.consumeMessage()
+        trash.restoreResult = null
+
+        provider.throwOnRead = true
+        vm.openExtra(ExtraScreen.LOCATIONS)
+        state = vm.state.value
+        assertTrue(state.locationsLoaded)
+        assertFalse(state.locationsLoading)
+        assertTrue(state.locationAlbums.isEmpty())
+        assertEquals(1, provider.reads)
+
+        val vault = FakePrivateVault()
+        val vm2 = newViewModel(repo, vault = vault)
+        vm2.refresh()
+        vm2.addToPrivate(setOf(1L, 2L))
+        vault.throwOnList = true
+        vm2.loadPrivate()
+        state = vm2.state.value
+        assertTrue(state.privateLoaded)
+        assertFalse(state.privateLoading)
+        assertEquals(setOf("p-1", "p-2"), state.privateEntries.map { it.id }.toSet())
+
+        vm2.removePrivateEntries(setOf("p-1"))
+        assertEquals(listOf("p-2"), vm2.state.value.privateEntries.map { it.id })
+        assertEquals(setOf(2L), vm2.state.value.privateSourceIds)
+
+        vm2.restorePrivateEntries(setOf("p-2"))
+        state = vm2.state.value
+        assertEquals("已移出 1 项到系统相册", state.message)
+        assertTrue(state.privateEntries.isEmpty())
+        assertTrue(state.privateSourceIds.isEmpty())
+        vm2.consumeMessage()
+
+        vault.throwOnList = false
+        vm2.addToPrivate(setOf(3L))
+        vault.throwOnRestore = true
+        vm2.restorePrivateEntries(setOf("p-3"))
+        state = vm2.state.value
+        assertEquals(GalleryViewModel.MSG_PRIVATE_RESTORE_FAILED, state.message)
+        assertEquals(listOf("p-3"), state.privateEntries.map { it.id })
+        assertEquals(setOf(3L), state.privateSourceIds)
+    }
+
+    @Test
+    fun deleteConfirmedMaintainsCleanupLocationsAlbumViewerAndTrash() = runTest {
+        val repo = FakeRepository(
+            listOf(
+                sampleItem(1, dateAddedSec = 300, sizeBytes = 30L * 1024 * 1024, bucketId = 100L, bucketName = "Camera"),
+                sampleItem(2, dateAddedSec = 200, bucketId = 100L, bucketName = "Camera"),
+                sampleItem(3, dateAddedSec = 100, bucketId = 100L, bucketName = "Camera"),
+            ),
+        )
+        val provider = FakeLocationProvider(
+            mapOf(
+                1L to GeoPoint(31.23, 121.47),
+                2L to GeoPoint(31.23, 121.47),
+                3L to GeoPoint(39.90, 116.40),
+            ),
+        )
+        val trash = FakeTrashStore()
+        val vm = newViewModel(repo, locations = provider, trash = trash)
+        vm.refresh()
+        vm.openExtra(ExtraScreen.CLEANUP)
+        assertEquals(listOf(1L), vm.state.value.cleanup.bigFiles.map { it.id })
+        vm.openExtra(ExtraScreen.LOCATIONS)
+        assertEquals(2, vm.state.value.locationAlbums.size)
+        vm.openAlbum(vm.state.value.albums.single())
+        vm.openViewer(ViewerOrigin.ALBUM, 2L)
+        vm.snapshotForTrash(setOf(3L))
+        vm.openExtra(ExtraScreen.TRASH)
+        assertEquals(listOf("t-3"), vm.state.value.trash.map { it.id })
+
+        repo.deleteFromStore(setOf(2L))
+        vm.onDeleteConfirmed(setOf(2L))
+        var state = vm.state.value
+        assertEquals(3L, state.viewer?.itemId, "相册查看器删除后顺延到相邻项")
+        assertEquals(listOf(1L), state.cleanup.bigFiles.map { it.id })
+        assertEquals(2, state.locationAlbums.size)
+        val sameCity = state.locationAlbums.first { album -> album.items.any { it.id == 1L } }
+        assertEquals(listOf(1L), sameCity.items.map { it.id })
+        assertEquals(1, sameCity.itemCount)
+        assertEquals(2, state.totalCount)
+        assertEquals(listOf("t-3"), state.trash.map { it.id })
+
+        repo.deleteFromStore(setOf(3L))
+        vm.onDeleteConfirmed(setOf(3L))
+        state = vm.state.value
+        assertEquals(1L, state.viewer?.itemId)
+        assertEquals(1, state.locationAlbums.size)
+        assertEquals(1, state.totalCount)
+        assertEquals(listOf("t-3"), state.trash.map { it.id }, "已加载最近删除时删除后重新读取")
+
+        assertEquals(state.photos.items, GalleryViewModel.itemsFor(state, ViewerOrigin.PHOTOS))
+        assertEquals(state.albumItems.items, GalleryViewModel.itemsFor(state, ViewerOrigin.ALBUM))
     }
 }

@@ -86,6 +86,9 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -93,9 +96,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.lerp
 import androidx.compose.ui.viewinterop.AndroidView
+import com.zenkit.gallery.domain.DateRangeFormatter
 import com.zenkit.gallery.domain.MediaFormatter
 import com.zenkit.gallery.domain.MediaItem
 import com.zenkit.gallery.domain.PlaybackSpeed
+import com.zenkit.gallery.domain.TimelineScale
 import com.zenkit.gallery.ui.components.GalleryIcons
 import com.zenkit.gallery.ui.components.InfoRow
 import com.zenkit.gallery.ui.components.LocalImageLoader
@@ -121,6 +126,8 @@ fun ViewerScreen(
     items: List<MediaItem>,
     startId: Long,
     favorites: Set<Long>,
+    scale: TimelineScale,
+    onScaleChange: (TimelineScale) -> Unit,
     onClose: () -> Unit,
     onToggleFavorite: (MediaItem) -> Unit,
     onDelete: (MediaItem) -> Unit,
@@ -188,6 +195,46 @@ fun ViewerScreen(
                     onDelete = { onDelete(current) },
                 )
             }
+        }
+
+        // 图片上的大日期浮层：跟随查看器粒度（年 / 月 / 日）变化
+        val overlayText = current?.takeIf { !it.isVideo }?.let { DateRangeFormatter.viewerDateText(it, scale) }
+        if (controlsVisible && overlayText != null) {
+            AnimatedContent(
+                targetState = overlayText,
+                transitionSpec = {
+                    (fadeIn(GalleryMotion.mediumTween()) +
+                        slideInVertically(GalleryMotion.mediumTween()) { it / 4 }) togetherWith
+                        (fadeOut(GalleryMotion.fastTween()) +
+                            slideOutVertically(GalleryMotion.fastTween()) { -it / 4 })
+                },
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .navigationBarsPadding()
+                    .padding(start = 22.dp, bottom = 86.dp),
+                label = "viewerDateOverlay",
+            ) { text ->
+                Text(
+                    text = text,
+                    style = MaterialTheme.typography.headlineLarge.copy(fontSize = 34.sp),
+                    color = Color.White,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+        }
+
+        // 底部左侧：X 圆钮 + 年 / 月 / 日 胶囊
+        AnimatedVisibility(
+            visible = controlsVisible && current != null,
+            enter = fadeIn(GalleryMotion.mediumTween()),
+            exit = fadeOut(GalleryMotion.fastTween()),
+            modifier = Modifier.align(Alignment.BottomStart),
+        ) {
+            ViewerBottomControls(
+                scale = scale,
+                onScaleChange = onScaleChange,
+                onClose = onClose,
+            )
         }
 
         val infoItem = infoItemId?.let { id -> items.firstOrNull { it.id == id } }
@@ -267,6 +314,71 @@ private fun BoxScope.ViewerTopBar(
         ViewerActionButton(GalleryIcons.Info, "详细信息", onInfo)
         Spacer(Modifier.width(2.dp))
         ViewerActionButton(GalleryIcons.Trash, "删除", onDelete)
+    }
+}
+
+/** 查看器底部左侧：X 圆钮（关闭）+ 年 / 月 / 日 胶囊（切换日期浮层粒度）。 */
+@Composable
+private fun ViewerBottomControls(
+    scale: TimelineScale,
+    onScaleChange: (TimelineScale) -> Unit,
+    onClose: () -> Unit,
+) {
+    val palette = LocalGalleryPalette.current
+    val haptics = rememberHaptics()
+    Row(
+        modifier = Modifier
+            .navigationBarsPadding()
+            .padding(start = 14.dp, bottom = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        ViewerActionButton(
+            icon = GalleryIcons.Close,
+            contentDescription = "关闭查看器",
+            onClick = onClose,
+        )
+        Spacer(Modifier.width(10.dp))
+        Row(
+            modifier = Modifier
+                .clip(GalleryShapes.Pill)
+                .background(Color(0x59000000))
+                .padding(4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            TimelineScale.entries.forEach { option ->
+                val selected = option == scale
+                val interactionSource = remember { MutableInteractionSource() }
+                Box(
+                    modifier = Modifier
+                        .pressBounce(interactionSource, pressedScale = 0.9f)
+                        .clip(CircleShape)
+                        .background(if (selected) Color.White else Color.Transparent)
+                        .clickable(
+                            interactionSource = interactionSource,
+                            indication = ripple(color = Color.White.copy(alpha = 0.24f)),
+                            role = Role.Tab,
+                            onClick = {
+                                if (!selected) haptics.tick()
+                                onScaleChange(option)
+                            },
+                        )
+                        .semantics(mergeDescendants = true) {
+                            this.selected = selected
+                            contentDescription = "${option.label}视图"
+                        }
+                        .padding(horizontal = 13.dp, vertical = 7.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = option.label,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = if (selected) Color(0xFF111113) else Color.White,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                    )
+                }
+            }
+        }
     }
 }
 

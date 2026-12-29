@@ -7,6 +7,7 @@ import android.os.Build
 import android.os.Bundle
 import android.provider.MediaStore
 import com.zenkit.gallery.domain.FavoritesCodec
+import com.zenkit.gallery.domain.FavoritesPaging
 import com.zenkit.gallery.domain.MediaFilter
 import com.zenkit.gallery.domain.MediaItem
 import com.zenkit.gallery.domain.MediaPage
@@ -54,11 +55,10 @@ class MediaStoreSource(
     }
 
     override suspend fun loadPage(query: MediaQuery): MediaPage = withContext(io) {
-        val selection = buildSelection(query) ?: return@withContext MediaPage(
-            items = emptyList(),
-            nextOffset = query.offset,
-            hasMore = false,
-        )
+        if (query.filter == MediaFilter.FAVORITES) {
+            return@withContext loadFavoritePage(query)
+        }
+        val selection = buildSelection(query)
         val limit = query.limit.coerceIn(1, MAX_PAGE_SIZE)
         val cursor = runQuery(selection, limit = limit, offset = query.offset)
         cursor.use { c ->
@@ -73,6 +73,22 @@ class MediaStoreSource(
                 hasMore = consumed >= limit,
             )
         }
+    }
+
+    /**
+     * 「收藏」筛选：MediaStore 不支持按应用内收藏集合查询，这里读取候选媒体后交由
+     * [FavoritesPaging] 在内存中过滤并按 offset / limit 分页，解除 SQLite 绑定参数数量上限。
+     */
+    private fun loadFavoritePage(query: MediaQuery): MediaPage {
+        val favorites = _favorites.value
+        if (favorites.isEmpty()) {
+            return MediaPage(items = emptyList(), nextOffset = query.offset, hasMore = false)
+        }
+        val limit = query.limit.coerceIn(1, MAX_PAGE_SIZE)
+        val items = runQuery(buildSelection(query), limit = null, offset = 0).use { c ->
+            if (c == null) emptyList() else readItems(c)
+        }
+        return FavoritesPaging.page(items, favorites, query.offset, limit)
     }
 
     override suspend fun loadAllForAlbums(): List<MediaItem> = withContext(io) {
@@ -102,7 +118,7 @@ class MediaStoreSource(
         }
     }
 
-    private fun buildSelection(query: MediaQuery): Selection? {
+    private fun buildSelection(query: MediaQuery): Selection {
         val clauses = ArrayList<String>()
         val args = ArrayList<String>()
         when (query.filter) {
@@ -120,13 +136,10 @@ class MediaStoreSource(
                 args += VIDEO_TYPE.toString()
             }
             MediaFilter.FAVORITES -> {
-                val ids = _favorites.value.filter { it > 0L }.sorted().take(MAX_FAVORITE_IDS_IN_QUERY)
-                if (ids.isEmpty()) return null
+                // 收藏集合在内存中过滤（见 loadFavoritePage），SQL 只约束媒体类型
                 clauses += "(media_type=? OR media_type=?)"
                 args += IMAGE_TYPE.toString()
                 args += VIDEO_TYPE.toString()
-                clauses += "_id IN (${ids.joinToString(",") { "?" }})"
-                ids.forEach { args += it.toString() }
             }
         }
         if (query.bucketId != null) {
@@ -218,7 +231,6 @@ class MediaStoreSource(
         const val IMAGE_TYPE = 1
         const val VIDEO_TYPE = 3
         const val MAX_PAGE_SIZE = 200
-        const val MAX_FAVORITE_IDS_IN_QUERY = 800
     }
 }
 

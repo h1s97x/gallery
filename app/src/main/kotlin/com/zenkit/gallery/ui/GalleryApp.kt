@@ -261,6 +261,7 @@ private fun GalleryContent(viewModel: GalleryViewModel, imageLoader: MediaImageL
                                         state = state,
                                         onOpenAlbum = { viewModel.openAlbum(it) },
                                         onRefresh = viewModel::loadAlbums,
+                                        onSort = viewModel::setAlbumSort,
                                         partialAccess = partialAccess,
                                         onManageAccess = { permissionLauncher.launch(permissions) },
                                     )

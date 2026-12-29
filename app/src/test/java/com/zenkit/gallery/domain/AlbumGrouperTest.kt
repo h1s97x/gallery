@@ -57,6 +57,49 @@ class AlbumGrouperTest {
     }
 
     @Test
+    fun sortsByCountThenRecentThenBucketId() {
+        val a = sampleItem(1, dateAddedSec = 50, bucketId = 1, bucketName = "Alpha")
+        val b = (1L..3L).map { sampleItem(10 + it, dateAddedSec = 10, bucketId = 2, bucketName = "Beta") }
+        val c = (1L..3L).map { sampleItem(20 + it, dateAddedSec = 10, bucketId = 3, bucketName = "Gamma") }
+        val d = listOf(sampleItem(30, dateAddedSec = 99, bucketId = 4, bucketName = "Delta"))
+
+        val all = listOf(a) + b + c + d
+        val byCount = AlbumGrouper.group(all, AlbumSort.COUNT)
+        assertEquals(listOf(2L, 3L, 4L, 1L), byCount.map { it.bucketId }, "同数量按最近时间倒序，再按 bucketId 升序")
+        assertEquals(AlbumGrouper.group(all), AlbumGrouper.group(all, AlbumSort.RECENT))
+    }
+
+    @Test
+    fun sortsByNameUsingCollatorAndBucketIdTieBreak() {
+        val gamma = sampleItem(1, bucketId = 5, bucketName = "Gamma")
+        val alphaOld = sampleItem(2, bucketId = 2, bucketName = "Alpha")
+        val alphaNew = sampleItem(3, bucketId = 1, bucketName = "Alpha")
+        val beta = sampleItem(4, bucketId = 3, bucketName = "Beta")
+
+        val albums = AlbumGrouper.group(listOf(gamma, alphaOld, alphaNew, beta))
+        val byName = AlbumGrouper.sort(albums, AlbumSort.NAME)
+        assertEquals(listOf("Alpha", "Alpha", "Beta", "Gamma"), byName.map { it.name })
+        assertEquals(listOf(1L, 2L, 3L, 5L), byName.map { it.bucketId }, "同名按 bucketId 升序")
+    }
+
+    @Test
+    fun albumSortFromNameFallsBackToDefault() {
+        assertEquals(AlbumSort.RECENT, AlbumSort.fromName(null))
+        assertEquals(AlbumSort.RECENT, AlbumSort.fromName("bogus"))
+        assertEquals(AlbumSort.COUNT, AlbumSort.fromName("COUNT"))
+        assertEquals(AlbumSort.DEFAULT, AlbumSort.RECENT)
+    }
+
+    @Test
+    fun takenTimeDecidesLatestCoverAndDate() {
+        val oldImport = sampleItem(1, dateAddedSec = 500, bucketId = 1, bucketName = "Camera")
+        val newShoot = sampleItem(2, dateAddedSec = 100, dateTakenMs = 900_000L, bucketId = 1, bucketName = "Camera")
+        val album = AlbumGrouper.group(listOf(oldImport, newShoot)).single()
+        assertEquals(2L, album.coverId)
+        assertEquals(900L, album.latestDateSec)
+    }
+
+    @Test
     fun emptyInputReturnsEmpty() {
         assertTrue(AlbumGrouper.group(emptyList()).isEmpty())
     }

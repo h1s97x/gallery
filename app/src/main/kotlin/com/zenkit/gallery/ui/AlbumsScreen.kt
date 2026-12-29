@@ -24,9 +24,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -34,8 +37,10 @@ import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -50,6 +55,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.zenkit.gallery.domain.Album
+import com.zenkit.gallery.domain.AlbumSort
 import com.zenkit.gallery.ui.components.EmptyState
 import com.zenkit.gallery.ui.components.GalleryIcons
 import com.zenkit.gallery.ui.components.LoadingBlock
@@ -72,11 +78,13 @@ fun AlbumsScreen(
     state: GalleryUiState,
     onOpenAlbum: (Album) -> Unit,
     onRefresh: () -> Unit,
+    onSort: (AlbumSort) -> Unit,
     partialAccess: Boolean,
     onManageAccess: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val palette = LocalGalleryPalette.current
+    var sortMenuOpen by remember { mutableStateOf(false) }
     val phase = when {
         !state.albumsLoaded -> AlbumsPhase.LOADING
         state.albums.isEmpty() -> AlbumsPhase.EMPTY
@@ -114,6 +122,49 @@ fun AlbumsScreen(
                     Text(text = text, style = MaterialTheme.typography.bodySmall, color = palette.muted)
                 }
             }
+            Box {
+                RoundIconButton(
+                    icon = GalleryIcons.Sort,
+                    contentDescription = "相册排序：${state.albumSort.label}",
+                    onClick = { sortMenuOpen = true },
+                )
+                DropdownMenu(
+                    expanded = sortMenuOpen,
+                    onDismissRequest = { sortMenuOpen = false },
+                    containerColor = palette.surfaceHigh,
+                    shape = GalleryShapes.Card,
+                    shadowElevation = 10.dp,
+                    tonalElevation = 0.dp,
+                ) {
+                    AlbumSort.entries.forEach { option ->
+                        DropdownMenuItem(
+                            text = {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        text = option.label,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = palette.text,
+                                    )
+                                    if (option == state.albumSort) {
+                                        Spacer(Modifier.width(8.dp))
+                                        Icon(
+                                            imageVector = GalleryIcons.Check,
+                                            contentDescription = "当前",
+                                            modifier = Modifier.size(16.dp),
+                                            tint = palette.accent,
+                                        )
+                                    }
+                                }
+                            },
+                            onClick = {
+                                sortMenuOpen = false
+                                onSort(option)
+                            },
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.width(4.dp))
             RoundIconButton(
                 icon = GalleryIcons.Refresh,
                 contentDescription = "刷新",

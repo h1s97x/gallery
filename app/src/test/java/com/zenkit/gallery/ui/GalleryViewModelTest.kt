@@ -1,6 +1,7 @@
 package com.zenkit.gallery.ui
 
 import com.zenkit.gallery.domain.Album
+import com.zenkit.gallery.domain.AlbumSort
 import com.zenkit.gallery.domain.FavoritesCodec
 import com.zenkit.gallery.domain.GalleryPreferences
 import com.zenkit.gallery.domain.GridColumns
@@ -73,15 +74,27 @@ private class FakeRepository(initial: List<MediaItem>) : MediaRepository {
     }
 }
 
-private class FakePreferences(initialColumns: Int = GridColumns.DEFAULT.columns) : GalleryPreferences {
+private class FakePreferences(
+    initialColumns: Int = GridColumns.DEFAULT.columns,
+    initialAlbumSort: AlbumSort = AlbumSort.DEFAULT,
+) : GalleryPreferences {
     var columns: Int = initialColumns
     val saved = mutableListOf<Int>()
+    var albumSort: AlbumSort = initialAlbumSort
+    val savedAlbumSorts = mutableListOf<AlbumSort>()
 
     override fun loadColumns(): Int = columns
 
     override fun saveColumns(columns: Int) {
         this.columns = columns
         saved += columns
+    }
+
+    override fun loadAlbumSort(): AlbumSort = albumSort
+
+    override fun saveAlbumSort(sort: AlbumSort) {
+        albumSort = sort
+        savedAlbumSorts += sort
     }
 }
 
@@ -484,6 +497,45 @@ class GalleryViewModelTest {
         vm.loadAlbums()
         assertEquals(1, vm.state.value.albums.size)
         assertNull(vm.state.value.error)
+    }
+
+    @Test
+    fun setAlbumSortReordersInPlaceAndPersists() {
+        val repo = FakeRepository(
+            listOf(sampleItem(1, dateAddedSec = 50, bucketId = 1, bucketName = "Alpha")) +
+                (1L..3L).map { sampleItem(100 + it, dateAddedSec = 10, bucketId = 2, bucketName = "Beta") },
+        )
+        val prefs = FakePreferences(initialAlbumSort = AlbumSort.RECENT)
+        val vm = newViewModel(repo, prefs)
+        vm.refresh()
+        assertEquals(listOf(1L, 2L), vm.state.value.albums.map { it.bucketId }, "默认最近更新优先")
+
+        val queriesBefore = repo.queries.size
+        vm.setAlbumSort(AlbumSort.COUNT)
+        assertEquals(listOf(2L, 1L), vm.state.value.albums.map { it.bucketId })
+        assertEquals(AlbumSort.COUNT, vm.state.value.albumSort)
+        assertEquals(listOf(AlbumSort.COUNT), prefs.savedAlbumSorts)
+        assertEquals(queriesBefore, repo.queries.size, "切换排序不重新扫描媒体")
+
+        // 重复设置同一排序不重复持久化
+        vm.setAlbumSort(AlbumSort.COUNT)
+        assertEquals(listOf(AlbumSort.COUNT), prefs.savedAlbumSorts)
+
+        // 之后刷新相册仍按已选排序生成
+        vm.loadAlbums()
+        assertEquals(listOf(2L, 1L), vm.state.value.albums.map { it.bucketId })
+    }
+
+    @Test
+    fun initialAlbumSortComesFromPreferences() {
+        val repo = FakeRepository(
+            listOf(sampleItem(1, dateAddedSec = 50, bucketId = 1, bucketName = "Alpha")) +
+                (1L..3L).map { sampleItem(100 + it, dateAddedSec = 10, bucketId = 2, bucketName = "Beta") },
+        )
+        val vm = newViewModel(repo, FakePreferences(initialAlbumSort = AlbumSort.NAME))
+        assertEquals(AlbumSort.NAME, vm.state.value.albumSort)
+        vm.loadAlbums()
+        assertEquals(listOf(1L, 2L), vm.state.value.albums.map { it.bucketId }, "Alpha 在 Beta 之前")
     }
 
     @Test

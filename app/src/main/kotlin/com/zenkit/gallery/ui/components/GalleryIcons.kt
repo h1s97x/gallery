@@ -159,6 +159,18 @@ object GalleryIcons {
         }
     }
 
+    /** 三条递减横线：排序入口。 */
+    val Sort: ImageVector by lazy {
+        strokeIcon("Sort") {
+            moveTo(4f, 6.5f)
+            lineTo(20f, 6.5f)
+            moveTo(4f, 12f)
+            lineTo(14.5f, 12f)
+            moveTo(4f, 17.5f)
+            lineTo(9f, 17.5f)
+        }
+    }
+
     /** 顺时针环形箭头：刷新。 */
     val Refresh: ImageVector by lazy {
         strokeIcon("Refresh") {

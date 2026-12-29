@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.zenkit.gallery.domain.Album
 import com.zenkit.gallery.domain.AlbumGrouper
+import com.zenkit.gallery.domain.AlbumSort
 import com.zenkit.gallery.domain.DeleteCapability
 import com.zenkit.gallery.domain.GalleryPreferences
 import com.zenkit.gallery.domain.GridColumns
@@ -42,6 +43,7 @@ class GalleryViewModel(
         GalleryUiState(
             favorites = repository.favorites.value,
             columns = GridColumns.fromColumns(preferences.loadColumns()),
+            albumSort = preferences.loadAlbumSort(),
         ),
     )
     val state: StateFlow<GalleryUiState> = _state.asStateFlow()
@@ -131,7 +133,7 @@ class GalleryViewModel(
                     it.copy(albumsLoaded = true, error = it.error ?: ERROR_LOAD_ALBUMS)
                 } else {
                     it.copy(
-                        albums = AlbumGrouper.group(items),
+                        albums = AlbumGrouper.group(items, it.albumSort),
                         albumsLoaded = true,
                         totalCount = items.size,
                     )
@@ -220,6 +222,12 @@ class GalleryViewModel(
         if (_state.value.columns == columns) return
         _state.update { it.copy(columns = columns) }
         preferences.saveColumns(columns.columns)
+    }
+
+    fun setAlbumSort(sort: AlbumSort) {
+        if (_state.value.albumSort == sort) return
+        _state.update { it.copy(albumSort = sort, albums = AlbumGrouper.sort(it.albums, sort)) }
+        preferences.saveAlbumSort(sort)
     }
 
     // ---------- 多选 ----------

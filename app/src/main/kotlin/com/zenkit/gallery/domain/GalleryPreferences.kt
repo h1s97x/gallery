@@ -4,4 +4,6 @@ package com.zenkit.gallery.domain
 interface GalleryPreferences {
     fun loadColumns(): Int
     fun saveColumns(columns: Int)
+    fun loadAlbumSort(): AlbumSort
+    fun saveAlbumSort(sort: AlbumSort)
 }

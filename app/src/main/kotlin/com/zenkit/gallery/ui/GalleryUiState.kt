@@ -1,6 +1,7 @@
 package com.zenkit.gallery.ui
 
 import com.zenkit.gallery.domain.Album
+import com.zenkit.gallery.domain.AlbumSort
 import com.zenkit.gallery.domain.GridColumns
 import com.zenkit.gallery.domain.MediaFilter
 import com.zenkit.gallery.domain.PagedItems
@@ -27,6 +28,7 @@ data class GalleryUiState(
     val totalCount: Int = -1,
     val albums: List<Album> = emptyList(),
     val albumsLoaded: Boolean = false,
+    val albumSort: AlbumSort = AlbumSort.DEFAULT,
     val albumOpen: AlbumRoute? = null,
     val albumItems: PagedItems = PagedItems(),
     val albumLoading: Boolean = false,

@@ -283,4 +283,167 @@ object GalleryIcons {
             close()
         }
     }
+
+    /** 横向三个圆点：更多菜单。 */
+    val More: ImageVector by lazy {
+        fillIcon("More") {
+            moveTo(12f, 10.6f)
+            arcTo(1.4f, 1.4f, 0f, isMoreThanHalf = false, isPositiveArc = true, 12f, 13.4f)
+            arcTo(1.4f, 1.4f, 0f, isMoreThanHalf = false, isPositiveArc = true, 12f, 10.6f)
+            close()
+            moveTo(5.5f, 10.6f)
+            arcTo(1.4f, 1.4f, 0f, isMoreThanHalf = false, isPositiveArc = true, 5.5f, 13.4f)
+            arcTo(1.4f, 1.4f, 0f, isMoreThanHalf = false, isPositiveArc = true, 5.5f, 10.6f)
+            close()
+            moveTo(18.5f, 10.6f)
+            arcTo(1.4f, 1.4f, 0f, isMoreThanHalf = false, isPositiveArc = true, 18.5f, 13.4f)
+            arcTo(1.4f, 1.4f, 0f, isMoreThanHalf = false, isPositiveArc = true, 18.5f, 10.6f)
+            close()
+        }
+    }
+
+    /** 右尖括号：列表行进入箭头。 */
+    val ChevronRight: ImageVector by lazy {
+        strokeIcon("ChevronRight") {
+            moveTo(9.5f, 5.5f)
+            lineTo(16f, 12f)
+            lineTo(9.5f, 18.5f)
+        }
+    }
+
+    /** 挂锁：私密图集。 */
+    val Lock: ImageVector by lazy {
+        strokeIcon("Lock") {
+            moveTo(6f, 11f)
+            lineTo(18f, 11f)
+            lineTo(18f, 19.5f)
+            lineTo(6f, 19.5f)
+            close()
+            moveTo(8.5f, 11f)
+            lineTo(8.5f, 8f)
+            curveTo(8.5f, 6.1f, 10.1f, 4.5f, 12f, 4.5f)
+            curveTo(13.9f, 4.5f, 15.5f, 6.1f, 15.5f, 8f)
+            lineTo(15.5f, 11f)
+        }
+    }
+
+    /** 带逆时针箭头的时钟：最近删除 / 恢复。 */
+    val History: ImageVector by lazy {
+        strokeIcon("History") {
+            moveTo(5.5f, 12f)
+            arcTo(6.5f, 6.5f, 0f, isMoreThanHalf = true, isPositiveArc = true, 8.2f, 17.3f)
+            moveTo(3.5f, 9.5f)
+            lineTo(5.5f, 12f)
+            lineTo(8f, 10f)
+            moveTo(12f, 8.5f)
+            lineTo(12f, 12f)
+            lineTo(14.8f, 13.6f)
+        }
+    }
+
+    /** 水滴形地图定位针。 */
+    val Pin: ImageVector by lazy {
+        strokeIcon("Pin") {
+            moveTo(12f, 21f)
+            curveTo(8f, 17f, 5.5f, 14f, 5.5f, 10.5f)
+            curveTo(5.5f, 6.9f, 8.4f, 4f, 12f, 4f)
+            curveTo(15.6f, 4f, 18.5f, 6.9f, 18.5f, 10.5f)
+            curveTo(18.5f, 14f, 16f, 17f, 12f, 21f)
+            close()
+            moveTo(12f, 8.6f)
+            arcTo(2.2f, 2.2f, 0f, isMoreThanHalf = false, isPositiveArc = true, 12f, 13f)
+            arcTo(2.2f, 2.2f, 0f, isMoreThanHalf = false, isPositiveArc = true, 12f, 8.6f)
+            close()
+        }
+    }
+
+    /** 四角星：清理建议。 */
+    val Clean: ImageVector by lazy {
+        strokeIcon("Clean") {
+            moveTo(11f, 4f)
+            lineTo(12.8f, 9.2f)
+            lineTo(18f, 11f)
+            lineTo(12.8f, 12.8f)
+            lineTo(11f, 18f)
+            lineTo(9.2f, 12.8f)
+            lineTo(4f, 11f)
+            lineTo(9.2f, 9.2f)
+            close()
+            moveTo(18.5f, 15.5f)
+            lineTo(19.4f, 17.6f)
+            lineTo(21.5f, 18.5f)
+            lineTo(19.4f, 19.4f)
+            lineTo(18.5f, 21.5f)
+            lineTo(17.6f, 19.4f)
+            lineTo(15.5f, 18.5f)
+            lineTo(17.6f, 17.6f)
+            close()
+        }
+    }
+
+    /** 同心圆：实况照片。 */
+    val Live: ImageVector by lazy {
+        strokeIcon("Live") {
+            moveTo(12f, 3.5f)
+            arcTo(8.5f, 8.5f, 0f, isMoreThanHalf = false, isPositiveArc = true, 12f, 20.5f)
+            arcTo(8.5f, 8.5f, 0f, isMoreThanHalf = false, isPositiveArc = true, 12f, 3.5f)
+            close()
+            moveTo(12f, 8.2f)
+            arcTo(3.8f, 3.8f, 0f, isMoreThanHalf = false, isPositiveArc = true, 12f, 15.8f)
+            arcTo(3.8f, 3.8f, 0f, isMoreThanHalf = false, isPositiveArc = true, 12f, 8.2f)
+            close()
+            moveTo(12f, 11.2f)
+            lineTo(12f, 12.8f)
+        }
+    }
+
+    /** 宽幅矩形：全景。 */
+    val Panorama: ImageVector by lazy {
+        strokeIcon("Panorama") {
+            moveTo(3f, 7f)
+            lineTo(21f, 5.5f)
+            lineTo(21f, 18.5f)
+            lineTo(3f, 17f)
+            close()
+            moveTo(5f, 14.6f)
+            lineTo(9f, 11f)
+            lineTo(13f, 14f)
+            lineTo(16.5f, 11.5f)
+            lineTo(19.5f, 14.6f)
+        }
+    }
+
+    /** 圆角框内播放：GIF / 动图。 */
+    val Gif: ImageVector by lazy {
+        strokeIcon("Gif") {
+            moveTo(5f, 5.5f)
+            lineTo(19f, 5.5f)
+            curveTo(20.1f, 5.5f, 21f, 6.4f, 21f, 7.5f)
+            lineTo(21f, 16.5f)
+            curveTo(21f, 17.6f, 20.1f, 18.5f, 19f, 18.5f)
+            lineTo(5f, 18.5f)
+            curveTo(3.9f, 18.5f, 3f, 17.6f, 3f, 16.5f)
+            lineTo(3f, 7.5f)
+            curveTo(3f, 6.4f, 3.9f, 5.5f, 5f, 5.5f)
+            close()
+            moveTo(10f, 9.5f)
+            lineTo(15f, 12f)
+            lineTo(10f, 14.5f)
+            close()
+        }
+    }
+
+    /** 两条滑杆：调整置顶顺序。 */
+    val Tune: ImageVector by lazy {
+        strokeIcon("Tune") {
+            moveTo(4f, 7.5f)
+            lineTo(20f, 7.5f)
+            moveTo(4f, 16.5f)
+            lineTo(20f, 16.5f)
+            moveTo(9f, 5.5f)
+            lineTo(9f, 9.5f)
+            moveTo(15f, 14.5f)
+            lineTo(15f, 18.5f)
+        }
+    }
 }

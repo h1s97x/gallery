@@ -35,6 +35,15 @@ The format is based on Keep a Changelog.
 - 桌面长按快捷方式：新增「收藏 / 视频 / 相册」三个静态快捷方式（`res/xml/shortcuts.xml` 与配套矢量图标）；`MainActivity` 改为 `singleTop` 并在 `onCreate` / `onNewIntent` 处理，`LauncherShortcut` 映射 action，`GalleryViewModel.applyShortcut` 关闭查看器 / 相册详情 / 多选后跳到对应筛选或页签。
 - 平板与折叠屏自适应列数：新增 `AdaptiveLayout`，宽度 ≥600dp 时照片网格至少 4 列、相册卡片 3 列，≥840dp 时照片网格至少 5 列、相册卡片 4 列，仍尊重用户在网格密度中的更高列数选择。
 - 视频播放选项：支持 0.5× / 1.0× / 1.5× / 2.0× 倍速循环切换、静音开关与循环播放开关（`PlaybackSpeed` + `GalleryIcons.Volume` / `VolumeOff` / `Repeat`），通过 `MediaPlayer.setPlaybackParams` / `setVolume` 实现；播完开启循环时自动从头播放，切走页面不循环。
+- 时间轴视图（照片页）：新增 `TimelineScale`（日 / 月 / 年）、`TimelineBuckets`（月卡 / 年卡聚合）与 `DateRangeFormatter`（日期范围头与查看器大日期文本）；日视图按天分组四列网格，月视图两列月卡（封面 +「12月 › 11日」），年视图大年卡；底部左侧圆钮单击循环切换粒度，内容区双指捏合放大 / 缩小切换；大标题下显示日期范围副标题；右上三点菜单提供「视图（日 / 月 / 年）/ 沉浸视图 / 日期视图 / 选择」与网格密度；沉浸模式隐藏顶栏并显示悬浮菜单按钮。
+- 图集页改版：置顶六张卡片（最近项目 / 相机 / 视频 / 截屏录屏 / 个人收藏 / 实况照片，`PinnedAlbum`）带计数与「调整」排序弹层（`GalleryPreferences.loadPinnedOrder/savePinnedOrder` 持久化）；按媒体类型分组（`MediaTypeGroup` 实况照片 / GIF / 全景，`MediaClassifier` 基于文件名、MIME、XMP 等本地识别）；「更多项目」入口（最近删除 / 清理建议 / 私密图集 / 地点）；改为 12 格基础网格混排分区、置顶卡与普通相册卡。
+- 查看器：底部左侧新增关闭圆钮与「日 / 月 / 年」胶囊（`ViewerBottomControls`），图片左下角叠加随粒度变化的大日期浮层；`ViewerScreen` 新增 `scale` / `onScaleChange` 参数。
+- 最近删除：`StorageModels`（`TrashEntry` / `TrashStore`）、`FileTrashStore`（副本存 `filesDir/trash`、索引存 SharedPreferences、30 天保留）、`TrashScreen`；删除前通过 `snapshotForTrash` 留副本，取消系统删除弹窗调用 `discardTrashSnapshot` 回滚；支持恢复（写入 `Pictures/GalleryRestore` 或 `Movies/GalleryRestore`）、单项永久删除与清空。
+- 清理建议：`CleanupAdvisor`（大文件 ≥20 MB、重复项按文件名 + 大小分组且默认保留首项、截图）与 `CleanupScreen`，支持标签切换、可删项全选、多选删除；删除复用系统确认并进入最近删除。
+- 私密图集：`PrivateEntry` / `PrivateVault`、`FilePrivateVault`（AES-256-GCM 加密到 `filesDir/private_album/<id>.enc`，密钥存应用私有 SharedPreferences，播放缓存到 `cacheDir/private_playback`）与 `PrivateAlbumScreen`（列表、选择器、解密缩略图与全屏图片 / 视频预览、移除确认）；`GalleryViewModel.addToPrivate` / `removePrivateEntries` / `readPrivateBytes` / `exportPrivateForPlayback`，`privateSourceIds` 让已移入项在应用内隐藏。
+- 地点：`LocationGrouper`（`GeoPoint` / `LocationAlbum` / `LocationProvider`）、`ExifLocationReader`（系统 `ExifInterface` 读取图片 GPS 经纬度）与 `LocationsScreen`（两列封面卡片，不联网、不做地图）。
+- 新增图标：`GalleryIcons` 追加 `More` / `ChevronRight` / `Lock` / `History` / `Pin` / `Clean` / `Live` / `Panorama` / `Gif` / `Tune`。
+- 单元测试：新增 `RedesignDomainTest`、`TimelineScaleTest` 等，JVM 单测由 90 个增至 112 个；`GalleryViewModelTest` 注入 `locationProvider` / `trashStore` / `privateVault` 与置顶顺序偏好。
 
 ### Changed
 
@@ -52,6 +61,9 @@ The format is based on Keep a Changelog.
 - 页签与权限闸门转场：权限页与主界面之间 `Crossfade` 淡入淡出；照片 / 相册页签切换为淡入 + 视差横移。
 - 删除成功、操作失败提示改为统一胶囊 Snackbar（反色底）。
 - 相册页在大屏设备上按宽度显示 3 / 4 列卡片；时间线日期分组与排序改为优先拍摄时间；视频控制条在进度条上方新增倍速、静音、循环选项；相册页标题栏新增排序按钮。
+- 相册页更名为图集页：标题下副标题「N 个相册 · M 项」，置顶与类型卡片使用虚拟图集详情（`AlbumRoute.virtual`），「更多项目」进入二级页面时隐藏底部导航栏。
+- 删除流程改为「先写最近删除副本 → 系统确认 → 确认后移除索引条目 / 取消则丢弃副本」；删除后同步刷新最近删除与清理建议。
+- 私密图集移入流程为「加密复制 → 系统删除原文件（不写最近删除）」，Android 10 及以下仅保留原文件并在应用内隐藏。
 
 ### Fixed
 

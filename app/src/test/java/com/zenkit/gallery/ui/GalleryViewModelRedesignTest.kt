@@ -1,0 +1,669 @@
+package com.zenkit.gallery.ui
+
+import com.zenkit.gallery.domain.GeoPoint
+import com.zenkit.gallery.domain.LocationProvider
+import com.zenkit.gallery.domain.MediaItem
+import com.zenkit.gallery.domain.PrivateEntry
+import com.zenkit.gallery.domain.PrivateVault
+import com.zenkit.gallery.domain.TrashEntry
+import com.zenkit.gallery.domain.TrashStore
+import com.zenkit.gallery.sampleItem
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
+import java.io.File
+import kotlin.test.Test
+import kotlin.test.assertContentEquals
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+private class FakeTrashStore : TrashStore {
+    val entries = mutableListOf<TrashEntry>()
+    var snapshotCalls = 0
+    val discarded = mutableListOf<List<String>>()
+    val deleted = mutableListOf<Set<String>>()
+    var restoreResult: Set<String>? = null
+
+    override suspend fun snapshot(items: List<MediaItem>): List<String> {
+        snapshotCalls++
+        items.forEach { item ->
+            entries += TrashEntry(
+                id = "t-${item.id}",
+                sourceId = item.id,
+                displayName = item.displayName,
+                mimeType = item.mimeType,
+                isVideo = item.isVideo,
+                width = item.width,
+                height = item.height,
+                durationMs = item.durationMs,
+                sizeBytes = item.sizeBytes,
+                deletedAtSec = 5_000L + item.id,
+                relativePath = item.relativePath,
+            )
+        }
+        return items.map { "t-${it.id}" }
+    }
+
+    override suspend fun discard(entryIds: List<String>) {
+        discarded += entryIds
+        entries.removeAll { it.id in entryIds }
+    }
+
+    override suspend fun list(): List<TrashEntry> = entries.sortedByDescending { it.deletedAtSec }
+
+    override suspend fun delete(entryIds: Set<String>) {
+        deleted += entryIds
+        entries.removeAll { it.id in entryIds }
+    }
+
+    override suspend fun restore(entryIds: Set<String>): Set<String> {
+        val result = restoreResult ?: entryIds.filter { id -> entries.any { it.id == id } }.toSet()
+        entries.removeAll { it.id in result }
+        return result
+    }
+}
+
+private class FakePrivateVault : PrivateVault {
+    val entries = mutableListOf<PrivateEntry>()
+    val bytes = mutableMapOf<String, ByteArray>()
+    var clearCacheCalls = 0
+    var failAdd = false
+    var throwOnRead = false
+    var readResult: ByteArray? = null
+    var playbackFile: File? = null
+
+    override suspend fun list(): List<PrivateEntry> = entries.toList()
+
+    override suspend fun add(items: List<MediaItem>): List<PrivateEntry> {
+        if (failAdd) throw IllegalStateException("vault add boom")
+        val added = items.map { item ->
+            PrivateEntry(
+                id = "p-${item.id}",
+                sourceId = item.id,
+                displayName = item.displayName,
+                mimeType = item.mimeType,
+                isVideo = item.isVideo,
+                width = item.width,
+                height = item.height,
+                durationMs = item.durationMs,
+                sizeBytes = item.sizeBytes,
+                addedAtSec = 100L + item.id,
+            )
+        }
+        entries += added
+        return added
+    }
+
+    override suspend fun remove(entryIds: Set<String>) {
+        entries.removeAll { it.id in entryIds }
+    }
+
+    override suspend fun readBytes(entry: PrivateEntry): ByteArray? {
+        if (throwOnRead) throw IllegalStateException("read boom")
+        return readResult ?: bytes[entry.id]
+    }
+
+    override suspend fun exportForPlayback(entry: PrivateEntry): File? = playbackFile
+
+    override fun clearCache() {
+        clearCacheCalls++
+    }
+}
+
+private class FakeLocationProvider(private val points: Map<Long, GeoPoint>) : LocationProvider {
+    var reads = 0
+    override suspend fun readLocations(items: List<MediaItem>): Map<Long, GeoPoint> {
+        reads++
+        return points
+    }
+}
+
+class GalleryViewModelRedesignTest {
+
+    private fun runTest(block: suspend () -> Unit) {
+        runBlocking { block() }
+    }
+
+    private fun newViewModel(
+        repo: FakeRepository,
+        prefs: FakePreferences = FakePreferences(),
+        locations: LocationProvider? = null,
+        trash: TrashStore? = null,
+        vault: PrivateVault? = null,
+        sdkInt: Int = 36,
+    ): GalleryViewModel = GalleryViewModel(
+        repository = repo,
+        preferences = prefs,
+        locationProvider = locations,
+        trashStore = trash,
+        privateVault = vault,
+        sdkInt = sdkInt,
+        io = Dispatchers.Unconfined,
+        scope = CoroutineScope(Dispatchers.Unconfined),
+    )
+
+    // ---------- 时间轴缩放 / 沉浸 / 日期视图 ----------
+
+    @Test
+    fun timelineScaleCyclesZoomsAndClampsAtEnds() = runTest {
+        val vm = newViewModel(FakeRepository(emptyList()))
+        assertEquals(com.zenkit.gallery.domain.TimelineScale.DAY, vm.state.value.timelineScale)
+
+        vm.cycleTimelineScale()
+        assertEquals(com.zenkit.gallery.domain.TimelineScale.MONTH, vm.state.value.timelineScale)
+        vm.cycleTimelineScale()
+        assertEquals(com.zenkit.gallery.domain.TimelineScale.YEAR, vm.state.value.timelineScale)
+        vm.cycleTimelineScale()
+        assertEquals(com.zenkit.gallery.domain.TimelineScale.DAY, vm.state.value.timelineScale)
+
+        vm.zoomOutTimeline()
+        assertEquals(com.zenkit.gallery.domain.TimelineScale.MONTH, vm.state.value.timelineScale)
+        vm.zoomOutTimeline()
+        assertEquals(com.zenkit.gallery.domain.TimelineScale.YEAR, vm.state.value.timelineScale)
+        vm.zoomOutTimeline()
+        assertEquals(com.zenkit.gallery.domain.TimelineScale.YEAR, vm.state.value.timelineScale, "年粒度不能再缩小")
+
+        vm.zoomInTimeline()
+        assertEquals(com.zenkit.gallery.domain.TimelineScale.MONTH, vm.state.value.timelineScale)
+        vm.zoomInTimeline()
+        assertEquals(com.zenkit.gallery.domain.TimelineScale.DAY, vm.state.value.timelineScale)
+        vm.zoomInTimeline()
+        assertEquals(com.zenkit.gallery.domain.TimelineScale.DAY, vm.state.value.timelineScale, "日粒度不能再放大")
+
+        vm.setTimelineScale(com.zenkit.gallery.domain.TimelineScale.YEAR)
+        assertEquals(com.zenkit.gallery.domain.TimelineScale.YEAR, vm.state.value.timelineScale)
+    }
+
+    @Test
+    fun immersiveAndDateHeaderTogglesFlip() = runTest {
+        val vm = newViewModel(FakeRepository(emptyList()))
+        assertFalse(vm.state.value.immersive)
+        assertTrue(vm.state.value.showDateHeaders)
+
+        vm.toggleImmersive()
+        assertTrue(vm.state.value.immersive)
+        vm.toggleImmersive()
+        assertFalse(vm.state.value.immersive)
+
+        vm.toggleDateHeaders()
+        assertFalse(vm.state.value.showDateHeaders)
+        vm.toggleDateHeaders()
+        assertTrue(vm.state.value.showDateHeaders)
+    }
+
+    // ---------- 多选 ----------
+
+    @Test
+    fun enterSelectionAndSelectIdsManageSelectionState() = runTest {
+        val repo = FakeRepository((1L..4L).map { sampleItem(it) })
+        val vm = newViewModel(repo)
+        vm.refresh()
+
+        vm.enterSelection()
+        var selection = vm.state.value.selection
+        assertTrue(selection.active)
+        assertTrue(selection.isEmpty)
+
+        vm.toggleSelection(1L)
+        vm.toggleSelection(2L)
+        vm.enterSelection()
+        assertEquals(setOf(1L, 2L), vm.state.value.selection.selected, "已在多选模式时不重置已选项")
+
+        vm.selectIds(listOf(3L, 4L))
+        selection = vm.state.value.selection
+        assertTrue(selection.active)
+        assertEquals(setOf(3L, 4L), selection.selected)
+
+        vm.selectIds(emptyList())
+        assertFalse(vm.state.value.selection.active)
+
+        vm.startSelection(1L)
+        vm.clearSelection()
+        assertFalse(vm.state.value.selection.active)
+    }
+
+    // ---------- 置顶顺序 ----------
+
+    @Test
+    fun movePinnedReordersPersistsAndIgnoresOutOfBounds() = runTest {
+        val repo = FakeRepository(emptyList())
+        val prefs = FakePreferences()
+        val vm = newViewModel(repo, prefs)
+        val default = com.zenkit.gallery.domain.PinnedAlbum.DEFAULT_ORDER
+        assertEquals(default, vm.state.value.pinnedOrder)
+
+        vm.movePinned(0, 1)
+        val swapped = default.toMutableList().apply { add(1, removeAt(0)) }
+        assertEquals(swapped, vm.state.value.pinnedOrder)
+        assertEquals(1, prefs.savedPinnedOrders.size)
+        assertEquals(swapped, prefs.savedPinnedOrders.single())
+
+        vm.movePinned(0, -1)
+        vm.movePinned(default.lastIndex, 1)
+        vm.movePinned(-1, 1)
+        vm.movePinned(default.size, -1)
+        assertEquals(1, prefs.savedPinnedOrders.size, "越界移动不保存")
+        assertEquals(swapped, prefs.savedPinnedOrders.single())
+
+        // 偏好里的顺序在下次启动时生效
+        val restored = newViewModel(repo, prefs)
+        assertEquals(swapped, restored.state.value.pinnedOrder)
+    }
+
+    // ---------- 虚拟图集 / 地点图集 ----------
+
+    @Test
+    fun openVirtualAlbumIsNotPagedAndClosesCleanly() = runTest {
+        val repo = FakeRepository((1L..3L).map { sampleItem(it) })
+        val vm = newViewModel(repo)
+        vm.refresh()
+        val queryCount = repo.queries.size
+
+        val virtualItems = listOf(sampleItem(2), sampleItem(3))
+        vm.openVirtualAlbum("视频", virtualItems)
+        var state = vm.state.value
+        assertEquals(AlbumRoute(AlbumRoute.VIRTUAL_BUCKET_ID, "视频", virtual = true), state.albumOpen)
+        assertEquals(2, state.albumItems.items.size)
+        assertTrue(state.albumItems.loaded)
+        assertFalse(state.albumItems.hasMore)
+        assertFalse(state.albumLoading)
+
+        vm.loadMoreAlbum()
+        assertEquals(queryCount, repo.queries.size, "虚拟图集不分页，不发起查询")
+        assertEquals(2, vm.state.value.albumItems.items.size)
+
+        vm.startSelection(2L)
+        vm.closeAlbum()
+        state = vm.state.value
+        assertNull(state.albumOpen)
+        assertTrue(state.albumItems.items.isEmpty())
+        assertFalse(state.selection.active)
+    }
+
+    @Test
+    fun openLocationAlbumUsesLocationItemsAsVirtualAlbum() = runTest {
+        val repo = FakeRepository((1L..3L).map { sampleItem(it) })
+        val provider = FakeLocationProvider(mapOf(1L to GeoPoint(31.23, 121.47)))
+        val vm = newViewModel(repo, locations = provider)
+        vm.refresh()
+        vm.openExtra(ExtraScreen.LOCATIONS)
+
+        val album = vm.state.value.locationAlbums.single()
+        vm.openLocationAlbum(album)
+        val state = vm.state.value
+        assertEquals(AlbumRoute(AlbumRoute.VIRTUAL_BUCKET_ID, album.name, virtual = true), state.albumOpen)
+        assertEquals(listOf(1L), state.albumItems.items.map { it.id })
+    }
+
+    // ---------- 更多项目路由 ----------
+
+    @Test
+    fun openExtraRoutesAndLoadsEachScreen() = runTest {
+        val repo = FakeRepository(
+            listOf(sampleItem(1, sizeBytes = 30L * 1024 * 1024)) + (2L..3L).map { sampleItem(it) },
+        )
+        val trash = FakeTrashStore()
+        val vault = FakePrivateVault()
+        val provider = FakeLocationProvider(mapOf(1L to GeoPoint(31.23, 121.47)))
+        val vm = newViewModel(repo, locations = provider, trash = trash, vault = vault)
+        vm.refresh()
+
+        vm.startSelection(1L)
+        vm.openExtra(ExtraScreen.TRASH)
+        assertEquals(ExtraScreen.TRASH, vm.state.value.extraScreen)
+        assertFalse(vm.state.value.selection.active)
+        assertTrue(vm.state.value.trashLoaded)
+
+        vm.openExtra(ExtraScreen.CLEANUP)
+        assertTrue(vm.state.value.cleanupLoaded)
+        assertEquals(listOf(1L), vm.state.value.cleanup.bigFiles.map { it.id })
+
+        vm.openExtra(ExtraScreen.LOCATIONS)
+        assertTrue(vm.state.value.locationsLoaded)
+        assertEquals(1, vm.state.value.locationAlbums.size)
+
+        vm.openExtra(ExtraScreen.PRIVATE)
+        assertTrue(vm.state.value.privateLoaded)
+
+        vm.startPrivatePick()
+        vm.closeExtra()
+        assertNull(vm.state.value.extraScreen)
+        assertFalse(vm.state.value.privatePicking)
+        assertEquals(1, vault.clearCacheCalls, "关闭私密图集时清理播放缓存")
+    }
+
+    @Test
+    fun openExtraWithoutStoresStillMarksScreensLoaded() = runTest {
+        val repo = FakeRepository((1L..2L).map { sampleItem(it) })
+        val vm = newViewModel(repo)
+        vm.openExtra(ExtraScreen.TRASH)
+        assertTrue(vm.state.value.trashLoaded)
+        assertFalse(vm.state.value.trashLoading)
+        vm.openExtra(ExtraScreen.PRIVATE)
+        assertTrue(vm.state.value.privateLoaded)
+        vm.openExtra(ExtraScreen.LOCATIONS)
+        assertTrue(vm.state.value.locationsLoaded)
+        assertTrue(vm.state.value.locationAlbums.isEmpty())
+    }
+
+    // ---------- 最近删除 ----------
+
+    @Test
+    fun trashSnapshotDiscardDeleteEmptyAndRestore() = runTest {
+        val repo = FakeRepository((1L..3L).map { sampleItem(it) })
+        val trash = FakeTrashStore()
+        val vm = newViewModel(repo, trash = trash)
+        vm.refresh()
+
+        // 删除前快照 + 取消回滚
+        assertEquals(listOf("t-2", "t-1"), vm.snapshotForTrash(setOf(1L, 2L)))
+        assertEquals(2, trash.entries.size)
+        assertEquals(emptyList(), vm.snapshotForTrash(emptySet()))
+        assertEquals(1, trash.snapshotCalls)
+        vm.discardTrashSnapshot(listOf("t-1"))
+        assertEquals(listOf("t-1"), trash.discarded.single())
+        assertEquals(listOf("t-2"), trash.entries.map { it.id })
+
+        // 打开最近删除页读取列表
+        vm.openExtra(ExtraScreen.TRASH)
+        assertEquals(listOf("t-2"), vm.state.value.trash.map { it.id })
+        assertTrue(vm.state.value.trashLoaded)
+
+        // 恢复失败：条目保留，不触发刷新
+        trash.restoreResult = emptySet()
+        val queriesBefore = repo.queries.size
+        vm.restoreTrash(setOf("t-2"))
+        assertEquals(listOf("t-2"), vm.state.value.trash.map { it.id })
+        assertEquals(queriesBefore, repo.queries.size)
+
+        // 恢复成功：刷新时间线与相册
+        trash.restoreResult = null
+        vm.restoreTrash(setOf("t-2"))
+        assertTrue(vm.state.value.trash.isEmpty())
+        assertTrue(repo.queries.size > queriesBefore, "恢复成功后刷新时间线")
+
+        // 再次快照：永久删除 + 清空
+        vm.snapshotForTrash(setOf(3L))
+        vm.loadTrash()
+        assertEquals(listOf("t-3"), vm.state.value.trash.map { it.id })
+        vm.deleteTrash(setOf("t-3"))
+        assertEquals(listOf(setOf("t-3")), trash.deleted)
+        assertTrue(vm.state.value.trash.isEmpty())
+
+        vm.snapshotForTrash(setOf(1L))
+        vm.loadTrash()
+        vm.emptyTrash()
+        assertTrue(trash.entries.isEmpty())
+        assertTrue(vm.state.value.trash.isEmpty())
+    }
+
+    @Test
+    fun trashActionsAreNoOpWithoutStoreOrIds() = runTest {
+        val repo = FakeRepository((1L..2L).map { sampleItem(it) })
+        val vm = newViewModel(repo)
+        vm.refresh()
+        assertEquals(emptyList(), vm.snapshotForTrash(setOf(1L)))
+        vm.discardTrashSnapshot(listOf("x"))
+        vm.deleteTrash(setOf("x"))
+        vm.restoreTrash(setOf("x"))
+        vm.emptyTrash()
+        vm.loadTrash()
+        assertTrue(vm.state.value.trashLoaded)
+        assertTrue(vm.state.value.trash.isEmpty())
+    }
+
+    // ---------- 清理建议 ----------
+
+    @Test
+    fun cleanupTabSwitchesAndClearsSelection() = runTest {
+        val repo = FakeRepository((1L..2L).map { sampleItem(it) })
+        val vm = newViewModel(repo)
+        vm.refresh()
+        vm.startSelection(1L)
+        vm.setCleanupTab(com.zenkit.gallery.domain.CleanupTab.DUPLICATES)
+        assertEquals(com.zenkit.gallery.domain.CleanupTab.DUPLICATES, vm.state.value.cleanupTab)
+        assertFalse(vm.state.value.selection.active)
+    }
+
+    @Test
+    fun cleanupRecomputesAfterDeleteAndHidesPrivateSources() = runTest {
+        val big = sampleItem(1, sizeBytes = 30L * 1024 * 1024, bucketName = "Screenshots")
+        val small = sampleItem(2, sizeBytes = 1024L)
+        val repo = FakeRepository(listOf(big, small))
+        val vault = FakePrivateVault()
+        val vm = newViewModel(repo, vault = vault)
+        vm.refresh()
+        vm.openExtra(ExtraScreen.CLEANUP)
+        assertEquals(listOf(1L), vm.state.value.cleanup.bigFiles.map { it.id })
+        assertEquals(listOf(1L), vm.state.value.cleanup.screenshots.map { it.id })
+
+        // 把大文件加入私密图集后，清理建议与总数同步剔除
+        vm.addToPrivate(setOf(1L))
+        assertTrue(vm.state.value.cleanup.bigFiles.isEmpty())
+        assertTrue(vm.state.value.cleanup.screenshots.isEmpty())
+        assertEquals(1, vm.state.value.totalCount)
+        assertEquals(1, vm.state.value.albums.sumOf { it.itemCount })
+
+        // 系统确认删除后，再移除私密条目也不会让已删媒体回到清理建议
+        repo.deleteFromStore(setOf(1L))
+        vm.onDeleteConfirmed(setOf(1L))
+        vm.removePrivateEntries(setOf("p-1"))
+        assertTrue(vm.state.value.cleanup.bigFiles.isEmpty())
+        assertEquals(1, vm.state.value.totalCount)
+    }
+
+    // ---------- 地点 ----------
+
+    @Test
+    fun locationAlbumsAreLoadedAndFilteredByPrivateSources() = runTest {
+        val repo = FakeRepository(
+            listOf(
+                sampleItem(1, dateAddedSec = 300),
+                sampleItem(2, dateAddedSec = 200),
+                sampleItem(3, dateAddedSec = 100),
+            ),
+        )
+        val provider = FakeLocationProvider(
+            mapOf(
+                1L to GeoPoint(31.23, 121.47),
+                2L to GeoPoint(31.234, 121.472),
+                3L to GeoPoint(39.90, 116.40),
+            ),
+        )
+        val vault = FakePrivateVault()
+        val vm = newViewModel(repo, locations = provider, vault = vault)
+        vm.refresh()
+        vm.openExtra(ExtraScreen.LOCATIONS)
+        val before = vm.state.value
+        assertEquals(2, before.locationAlbums.size)
+        assertEquals(listOf(1L, 2L), before.locationAlbums.first().items.map { it.id })
+        assertEquals(1, provider.reads)
+
+        // 移到私密图集后地点图集剔除隐藏项，空地点组整体消失
+        vm.addToPrivate(setOf(3L))
+        val after = vm.state.value
+        assertEquals(1, after.locationAlbums.size)
+        assertEquals(listOf(1L, 2L), after.locationAlbums.single().items.map { it.id })
+
+        vm.addToPrivate(setOf(1L, 2L))
+        assertTrue(vm.state.value.locationAlbums.isEmpty())
+    }
+
+    // ---------- 私密图集 ----------
+
+    @Test
+    fun privateAddHidesItemsAndRecomputesDerivedState() = runTest {
+        val repo = FakeRepository((1L..3L).map { sampleItem(it, bucketId = 100L, bucketName = "Camera") })
+        val vault = FakePrivateVault()
+        val vm = newViewModel(repo, vault = vault)
+        vm.refresh()
+        vm.openExtra(ExtraScreen.PRIVATE)
+        vm.startPrivatePick()
+        vm.toggleSelection(1L)
+        assertTrue(vm.state.value.privatePicking)
+
+        val added = vm.addToPrivate(setOf(1L, 2L))
+        assertEquals(setOf(1L, 2L), added)
+        val state = vm.state.value
+        assertEquals(2, state.privateEntries.size)
+        assertEquals(setOf(1L, 2L), state.privateSourceIds)
+        assertFalse(state.privatePicking, "加入成功后自动退出选择模式")
+        assertFalse(state.selection.active)
+        assertTrue(state.privateLoaded)
+
+        assertEquals(1, state.totalCount)
+        assertEquals(1, state.albums.sumOf { it.itemCount })
+        assertEquals(listOf(3L), state.visiblePhotos.map { it.id }, "1、2 号已隐藏，只剩 3 号可见")
+        assertEquals(listOf(3L), state.visibleAllItems.map { it.id })
+    }
+
+    @Test
+    fun privateAddFailureLeavesStateUntouched() = runTest {
+        val repo = FakeRepository((1L..2L).map { sampleItem(it) })
+        val vault = FakePrivateVault().apply { failAdd = true }
+        val vm = newViewModel(repo, vault = vault)
+        vm.refresh()
+        val before = vm.state.value
+
+        assertEquals(emptySet(), vm.addToPrivate(setOf(1L)))
+        val after = vm.state.value
+        assertTrue(after.privateSourceIds.isEmpty())
+        assertTrue(after.privateEntries.isEmpty())
+        assertEquals(before.totalCount, after.totalCount)
+        assertEquals(emptySet(), vm.addToPrivate(emptySet()))
+    }
+
+    @Test
+    fun privateAddWithoutVaultOrItemsReturnsEmpty() = runTest {
+        val repo = FakeRepository((1L..2L).map { sampleItem(it) })
+        val noVault = newViewModel(repo)
+        assertEquals(emptySet(), noVault.addToPrivate(setOf(1L)))
+
+        val vault = FakePrivateVault()
+        val vm = newViewModel(repo, vault = vault)
+        vm.refresh()
+        assertEquals(emptySet(), vm.addToPrivate(setOf(999L)), "未知 id 不触发加密存储")
+        assertTrue(vault.entries.isEmpty())
+    }
+
+    @Test
+    fun privateRemoveRestoresVisibilityAndReloadsLocations() = runTest {
+        val repo = FakeRepository(listOf(sampleItem(1, dateAddedSec = 300), sampleItem(2, dateAddedSec = 200)))
+        val provider = FakeLocationProvider(
+            mapOf(
+                1L to GeoPoint(31.23, 121.47),
+                2L to GeoPoint(31.23, 121.47),
+            ),
+        )
+        val vault = FakePrivateVault()
+        val vm = newViewModel(repo, locations = provider, vault = vault)
+        vm.refresh()
+        vm.openExtra(ExtraScreen.LOCATIONS)
+        assertEquals(2, vm.state.value.locationAlbums.single().itemCount)
+
+        vm.addToPrivate(setOf(1L))
+        assertEquals(1, vm.state.value.locationAlbums.single().itemCount)
+        assertEquals(2L, vm.state.value.locationAlbums.single().coverId)
+        assertEquals(1, vm.state.value.totalCount)
+
+        vm.removePrivateEntries(setOf("p-1"))
+        val state = vm.state.value
+        assertTrue(state.privateEntries.isEmpty())
+        assertTrue(state.privateSourceIds.isEmpty())
+        assertEquals(2, state.totalCount)
+        assertEquals(2, state.albums.sumOf { it.itemCount })
+        assertEquals(2, state.locationAlbums.single().itemCount, "移出私密后重新读取地点并恢复该项")
+        assertEquals(2, provider.reads)
+    }
+
+    @Test
+    fun privateRemoveUnknownEntryDoesNotCrash() = runTest {
+        val repo = FakeRepository((1L..2L).map { sampleItem(it) })
+        val vault = FakePrivateVault()
+        val vm = newViewModel(repo, vault = vault)
+        vm.refresh()
+        vm.removePrivateEntries(setOf("missing"))
+        assertTrue(vm.state.value.privateEntries.isEmpty())
+        // 无 vault 时移除是空操作
+        val noVault = newViewModel(repo)
+        noVault.removePrivateEntries(setOf("p-1"))
+        assertTrue(noVault.state.value.privateEntries.isEmpty())
+    }
+
+    @Test
+    fun initLoadsPrivateEntriesAndHidesTheirSources() = runTest {
+        val repo = FakeRepository((1L..5L).map { sampleItem(it) })
+        val vault = FakePrivateVault().apply {
+            entries += PrivateEntry(
+                id = "p-5",
+                sourceId = 5L,
+                displayName = "IMG_5.jpg",
+                mimeType = "image/jpeg",
+                isVideo = false,
+                width = 4000,
+                height = 3000,
+                durationMs = 0L,
+                sizeBytes = 5120L,
+                addedAtSec = 10L,
+            )
+        }
+        val vm = newViewModel(repo, vault = vault)
+        assertTrue(vm.state.value.privateLoaded)
+        assertEquals(setOf(5L), vm.state.value.privateSourceIds)
+
+        vm.refresh()
+        assertEquals(4, vm.state.value.totalCount)
+        assertEquals(4, vm.state.value.albums.sumOf { it.itemCount })
+        assertEquals(listOf(4L, 3L, 2L, 1L), vm.state.value.visiblePhotos.map { it.id })
+    }
+
+    @Test
+    fun loadPrivateRefreshesEntriesAndReadPlaybackDelegates() = runTest {
+        val repo = FakeRepository((1L..3L).map { sampleItem(it) })
+        val vault = FakePrivateVault()
+        val vm = newViewModel(repo, vault = vault)
+        vm.refresh()
+        vm.addToPrivate(setOf(1L))
+
+        // 模拟另一处写入后重新进入私密图集页
+        val refreshed = newViewModel(repo, vault = vault)
+        refreshed.loadPrivate()
+        assertEquals(setOf(1L), refreshed.state.value.privateSourceIds)
+        assertEquals(1, refreshed.state.value.privateEntries.size)
+
+        val entry = refreshed.state.value.privateEntries.single()
+        vault.readResult = byteArrayOf(1, 2, 3)
+        assertContentEquals(byteArrayOf(1, 2, 3), refreshed.readPrivateBytes(entry))
+
+        vault.throwOnRead = true
+        assertNull(refreshed.readPrivateBytes(entry), "解密失败返回 null 而不抛出")
+
+        vault.playbackFile = File("player-cache.mp4")
+        assertEquals(File("player-cache.mp4"), refreshed.exportPrivateForPlayback(entry))
+
+        val noVault = newViewModel(repo)
+        assertNull(noVault.readPrivateBytes(entry))
+        assertNull(noVault.exportPrivateForPlayback(entry))
+    }
+
+    @Test
+    fun privatePickModeTogglesAndCloses() = runTest {
+        val repo = FakeRepository((1L..2L).map { sampleItem(it) })
+        val vault = FakePrivateVault()
+        val vm = newViewModel(repo, vault = vault)
+        vm.refresh()
+        vm.openExtra(ExtraScreen.PRIVATE)
+
+        vm.startSelection(1L)
+        vm.startPrivatePick()
+        assertTrue(vm.state.value.privatePicking)
+        assertFalse(vm.state.value.selection.active)
+
+        vm.startSelection(2L)
+        vm.cancelPrivatePick()
+        assertFalse(vm.state.value.privatePicking)
+        assertFalse(vm.state.value.selection.active)
+    }
+}

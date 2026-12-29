@@ -23,7 +23,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /** 内存假仓库：按 MediaStoreSource 的约定做过滤、bucket 筛选与 offset/limit 分页。 */
-private class FakeRepository(initial: List<MediaItem>) : MediaRepository {
+internal class FakeRepository(initial: List<MediaItem>) : MediaRepository {
     var items: List<MediaItem> = initial.sortedWith(
         compareByDescending<MediaItem> { it.dateAddedSec }.thenByDescending { it.id },
     )
@@ -75,7 +75,7 @@ private class FakeRepository(initial: List<MediaItem>) : MediaRepository {
     }
 }
 
-private class FakePreferences(
+internal class FakePreferences(
     initialColumns: Int = GridColumns.DEFAULT.columns,
     initialAlbumSort: AlbumSort = AlbumSort.DEFAULT,
     initialPinnedOrder: List<com.zenkit.gallery.domain.PinnedAlbum> = com.zenkit.gallery.domain.PinnedAlbum.DEFAULT_ORDER,

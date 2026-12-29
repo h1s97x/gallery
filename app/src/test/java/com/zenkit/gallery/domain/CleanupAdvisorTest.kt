@@ -54,4 +54,28 @@ class CleanupAdvisorTest {
         assertEquals(1000L, result.screenshotBytes)
         assertEquals(CleanupSuggestions(), CleanupAdvisor.analyze(emptyList()))
     }
+
+    @Test
+    fun videoAndImageWithSameSizeAreNotDuplicates() {
+        val image = sampleItem(1, sizeBytes = 4096L, width = 100, height = 100)
+        val video = sampleItem(2, isVideo = true, sizeBytes = 4096L, width = 100, height = 100, durationMs = 0L)
+        val result = CleanupAdvisor.analyze(listOf(image, video))
+        assertEquals(emptyList(), result.duplicateGroups)
+        assertEquals(0L, result.duplicateReclaimableBytes)
+    }
+
+    @Test
+    fun duplicateGroupsSortByReclaimableBytesDescending() {
+        val a1 = sampleItem(1, sizeBytes = 3000L, dateAddedSec = 10L)
+        val a2 = sampleItem(2, sizeBytes = 3000L, dateAddedSec = 20L)
+        val a3 = sampleItem(3, sizeBytes = 3000L, dateAddedSec = 30L)
+        val b1 = sampleItem(4, sizeBytes = 10000L, dateAddedSec = 40L)
+        val b2 = sampleItem(5, sizeBytes = 10000L, dateAddedSec = 50L)
+        val result = CleanupAdvisor.analyze(listOf(a1, a2, a3, b1, b2))
+        assertEquals(2, result.duplicateGroups.size)
+        assertEquals(10_000L, result.duplicateGroups.first().reclaimableBytes, "单份 10MB 的重复组排在 2 份 3KB 前")
+        assertEquals(listOf(4L), result.duplicateGroups.first().removable.map { it.id })
+        assertEquals(16_000L, result.duplicateReclaimableBytes)
+        assertEquals(listOf(4L, 2L, 1L), result.duplicateRemovable.map { it.id })
+    }
 }

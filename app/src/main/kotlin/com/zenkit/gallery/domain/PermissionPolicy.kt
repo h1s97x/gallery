@@ -6,6 +6,9 @@ package com.zenkit.gallery.domain
  * - Android 14（API 34）+：额外声明 READ_MEDIA_VISUAL_USER_SELECTED，支持「仅选择的照片」部分授权
  * - 旧版：READ_EXTERNAL_STORAGE
  */
+/** 媒体读取权限的实际级别：无权限 / 仅部分照片（Android 14+ 用户在选择器里勾选）/ 完整访问。 */
+enum class AccessLevel { NONE, PARTIAL, FULL }
+
 object PermissionPolicy {
     const val READ_MEDIA_IMAGES = "android.permission.READ_MEDIA_IMAGES"
     const val READ_MEDIA_VIDEO = "android.permission.READ_MEDIA_VIDEO"
@@ -29,6 +32,16 @@ object PermissionPolicy {
         sdkInt >= 33 -> READ_MEDIA_IMAGES in granted && READ_MEDIA_VIDEO in granted
         else -> READ_EXTERNAL_STORAGE in granted
     }
+
+    /** 区分「未授权 / 仅所选照片部分访问 / 完整访问」三档，供界面提示与「管理所选照片」入口使用。 */
+    fun accessLevel(sdkInt: Int, granted: Set<String>): AccessLevel = when {
+        !hasAccess(sdkInt, granted) -> AccessLevel.NONE
+        hasFullAccess(sdkInt, granted) -> AccessLevel.FULL
+        else -> AccessLevel.PARTIAL
+    }
+
+    fun hasPartialAccess(sdkInt: Int, granted: Set<String>): Boolean =
+        accessLevel(sdkInt, granted) == AccessLevel.PARTIAL
 }
 
 /** 删除能力判断：Android 11（API 30）+ 才支持 MediaStore.createDeleteRequest 系统确认删除。 */

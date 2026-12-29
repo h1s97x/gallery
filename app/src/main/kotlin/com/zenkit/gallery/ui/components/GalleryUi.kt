@@ -47,8 +47,11 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.zenkit.gallery.data.MediaImageLoader
@@ -254,6 +257,58 @@ fun InfoRow(label: String, value: String, modifier: Modifier = Modifier) {
             color = palette.text,
             modifier = Modifier.weight(1f),
         )
+    }
+}
+
+/** 部分访问提示条：仅授权了所选照片时显示，右侧「管理」可重新唤起系统的照片选择器。 */
+@Composable
+fun PartialAccessBanner(onManage: () -> Unit, modifier: Modifier = Modifier) {
+    val palette = LocalGalleryPalette.current
+    val haptics = rememberHaptics()
+    val interactionSource = remember { MutableInteractionSource() }
+    Row(
+        modifier = modifier
+            .pressBounce(interactionSource, pressedScale = 0.97f)
+            .clip(GalleryShapes.Pill)
+            .background(palette.accentSoft)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = ripple(color = palette.onAccentSoft.copy(alpha = 0.2f)),
+                role = Role.Button,
+                onClick = {
+                    haptics.tick()
+                    onManage()
+                },
+            )
+            .semantics {
+                contentDescription = "仅可访问你选择的照片和视频，点按管理"
+            }
+            .padding(start = 14.dp, end = 6.dp, top = 7.dp, bottom = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = "仅可访问所选照片",
+            style = MaterialTheme.typography.labelMedium,
+            color = palette.onAccentSoft,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false),
+        )
+        Spacer(Modifier.width(8.dp))
+        Box(
+            modifier = Modifier
+                .clip(GalleryShapes.Pill)
+                .background(palette.accent)
+                .padding(horizontal = 10.dp, vertical = 4.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = "管理",
+                style = MaterialTheme.typography.labelSmall,
+                color = palette.onAccent,
+                fontWeight = FontWeight.SemiBold,
+            )
+        }
     }
 }
 

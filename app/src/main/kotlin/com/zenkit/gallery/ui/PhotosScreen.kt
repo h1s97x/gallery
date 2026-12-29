@@ -52,6 +52,7 @@ import com.zenkit.gallery.ui.components.FilterPill
 import com.zenkit.gallery.ui.components.GalleryIcons
 import com.zenkit.gallery.ui.components.LoadingBlock
 import com.zenkit.gallery.ui.components.MediaGrid
+import com.zenkit.gallery.ui.components.PartialAccessBanner
 import com.zenkit.gallery.ui.components.RoundIconButton
 import com.zenkit.gallery.ui.components.pressBounce
 import com.zenkit.gallery.ui.components.rememberHaptics
@@ -76,6 +77,8 @@ fun PhotosScreen(
     onClearSelection: () -> Unit,
     onSelectAll: () -> Unit,
     onDeleteSelected: () -> Unit,
+    partialAccess: Boolean,
+    onManageAccess: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val palette = LocalGalleryPalette.current
@@ -126,6 +129,8 @@ fun PhotosScreen(
                     onFilter = onFilter,
                     onRefresh = onRefresh,
                     onColumns = onColumns,
+                    partialAccess = partialAccess,
+                    onManageAccess = onManageAccess,
                 )
             }
         }
@@ -174,6 +179,8 @@ private fun PhotosHeader(
     onFilter: (MediaFilter) -> Unit,
     onRefresh: () -> Unit,
     onColumns: (GridColumns) -> Unit,
+    partialAccess: Boolean,
+    onManageAccess: () -> Unit,
 ) {
     val palette = LocalGalleryPalette.current
     var menuOpen by remember { mutableStateOf(false) }
@@ -274,6 +281,13 @@ private fun PhotosHeader(
                     onClick = { onFilter(filter) },
                 )
             }
+        }
+        if (partialAccess) {
+            Spacer(Modifier.height(8.dp))
+            PartialAccessBanner(
+                onManage = onManageAccess,
+                modifier = Modifier.padding(horizontal = 20.dp),
+            )
         }
         Spacer(Modifier.height(6.dp))
     }

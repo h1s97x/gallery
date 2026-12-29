@@ -54,6 +54,7 @@ import com.zenkit.gallery.ui.components.EmptyState
 import com.zenkit.gallery.ui.components.GalleryIcons
 import com.zenkit.gallery.ui.components.LoadingBlock
 import com.zenkit.gallery.ui.components.LocalImageLoader
+import com.zenkit.gallery.ui.components.PartialAccessBanner
 import com.zenkit.gallery.ui.components.RoundIconButton
 import com.zenkit.gallery.ui.components.ShimmerBox
 import com.zenkit.gallery.ui.components.VideoBadge
@@ -71,6 +72,8 @@ fun AlbumsScreen(
     state: GalleryUiState,
     onOpenAlbum: (Album) -> Unit,
     onRefresh: () -> Unit,
+    partialAccess: Boolean,
+    onManageAccess: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val palette = LocalGalleryPalette.current
@@ -116,6 +119,13 @@ fun AlbumsScreen(
                 contentDescription = "刷新",
                 onClick = onRefresh,
                 spinning = !state.albumsLoaded,
+            )
+        }
+        if (partialAccess) {
+            Spacer(Modifier.height(4.dp))
+            PartialAccessBanner(
+                onManage = onManageAccess,
+                modifier = Modifier.padding(horizontal = 20.dp),
             )
         }
         Spacer(Modifier.height(6.dp))

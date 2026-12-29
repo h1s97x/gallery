@@ -76,6 +76,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.zenkit.gallery.data.MediaImageLoader
+import com.zenkit.gallery.domain.AccessLevel
 import com.zenkit.gallery.domain.DeleteCapability
 import com.zenkit.gallery.domain.PermissionPolicy
 import com.zenkit.gallery.ui.components.GalleryIcons
@@ -107,9 +108,11 @@ private fun GalleryContent(viewModel: GalleryViewModel, imageLoader: MediaImageL
     val photosGridState = rememberLazyGridState()
     val albumGridState = rememberLazyGridState()
 
-    var granted by remember { mutableStateOf(hasMediaAccess(context)) }
+    var accessLevel by remember { mutableStateOf(mediaAccessLevel(context)) }
     var denied by remember { mutableStateOf(false) }
     var pendingDelete by remember { mutableStateOf<Set<Long>>(emptySet()) }
+    val granted = accessLevel != AccessLevel.NONE
+    val partialAccess = accessLevel == AccessLevel.PARTIAL
 
     val permissions = remember {
         PermissionPolicy.requested(Build.VERSION.SDK_INT).toTypedArray()
@@ -117,9 +120,9 @@ private fun GalleryContent(viewModel: GalleryViewModel, imageLoader: MediaImageL
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions(),
     ) {
-        val now = hasMediaAccess(context)
-        granted = now
-        if (now) denied = false else denied = true
+        val now = mediaAccessLevel(context)
+        accessLevel = now
+        if (now != AccessLevel.NONE) denied = false else denied = true
     }
 
     // 从系统设置返回时重新检查权限
@@ -127,10 +130,10 @@ private fun GalleryContent(viewModel: GalleryViewModel, imageLoader: MediaImageL
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
-                val now = hasMediaAccess(context)
-                if (now != granted) {
-                    granted = now
-                    if (now) denied = false
+                val now = mediaAccessLevel(context)
+                if (now != accessLevel) {
+                    accessLevel = now
+                    if (now != AccessLevel.NONE) denied = false
                 }
             }
         }
@@ -138,9 +141,9 @@ private fun GalleryContent(viewModel: GalleryViewModel, imageLoader: MediaImageL
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    // 获得权限后（首次进入 / 授权成功 / 从设置返回）加载数据
-    LaunchedEffect(granted) {
-        if (granted) viewModel.refresh()
+    // 获得权限或切换访问级别（全部 ↔ 部分）后重新加载数据
+    LaunchedEffect(accessLevel) {
+        if (accessLevel != AccessLevel.NONE) viewModel.refresh()
     }
 
     // 系统删除确认结果
@@ -251,11 +254,15 @@ private fun GalleryContent(viewModel: GalleryViewModel, imageLoader: MediaImageL
                                         onClearSelection = viewModel::clearSelection,
                                         onSelectAll = viewModel::selectAll,
                                         onDeleteSelected = { requestDelete(state.selection.selected) },
+                                        partialAccess = partialAccess,
+                                        onManageAccess = { permissionLauncher.launch(permissions) },
                                     )
                                     GalleryTab.ALBUMS -> AlbumsScreen(
                                         state = state,
                                         onOpenAlbum = { viewModel.openAlbum(it) },
                                         onRefresh = viewModel::loadAlbums,
+                                        partialAccess = partialAccess,
+                                        onManageAccess = { permissionLauncher.launch(permissions) },
                                     )
                                 }
                             }
@@ -436,8 +443,8 @@ private fun BottomBarItem(
 private fun createDeleteRequest(context: Context, uris: List<Uri>): IntentSender =
     MediaStore.createDeleteRequest(context.contentResolver, uris).intentSender
 
-/** 综合判断当前是否至少拥有「部分可读」权限（Android 14+ 允许仅选择部分照片）。 */
-private fun hasMediaAccess(context: Context): Boolean {
+/** 综合判断当前媒体读取权限级别（无权限 / Android 14+ 仅所选照片的部分访问 / 完整访问）。 */
+private fun mediaAccessLevel(context: Context): AccessLevel {
     val sdkInt = Build.VERSION.SDK_INT
     val candidates = PermissionPolicy.requested(sdkInt).toSet() + setOf(
         PermissionPolicy.READ_MEDIA_IMAGES,
@@ -450,7 +457,7 @@ private fun hasMediaAccess(context: Context): Boolean {
             context.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
         }.getOrDefault(false)
     }.toSet()
-    return PermissionPolicy.hasAccess(sdkInt, grantedNow)
+    return PermissionPolicy.accessLevel(sdkInt, grantedNow)
 }
 
 private fun openAppSettings(context: Context) {

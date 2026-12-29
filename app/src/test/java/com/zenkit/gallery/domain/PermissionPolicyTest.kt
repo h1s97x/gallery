@@ -81,6 +81,25 @@ class PermissionPolicyTest {
     }
 
     @Test
+    fun accessLevelDistinguishesPartialSelectionOnAndroid14() {
+        val partial = setOf(PermissionPolicy.READ_MEDIA_VISUAL_USER_SELECTED)
+        val full = setOf(PermissionPolicy.READ_MEDIA_IMAGES, PermissionPolicy.READ_MEDIA_VIDEO)
+        assertEquals(AccessLevel.NONE, PermissionPolicy.accessLevel(34, emptySet()))
+        assertEquals(AccessLevel.NONE, PermissionPolicy.accessLevel(34, setOf(PermissionPolicy.READ_MEDIA_IMAGES)))
+        assertEquals(AccessLevel.PARTIAL, PermissionPolicy.accessLevel(34, partial))
+        assertEquals(AccessLevel.PARTIAL, PermissionPolicy.accessLevel(34, setOf(PermissionPolicy.READ_MEDIA_IMAGES) + partial))
+        assertEquals(AccessLevel.FULL, PermissionPolicy.accessLevel(34, full))
+        assertTrue(PermissionPolicy.hasPartialAccess(34, partial))
+        assertFalse(PermissionPolicy.hasPartialAccess(34, full))
+        assertFalse(PermissionPolicy.hasPartialAccess(34, emptySet()))
+
+        assertEquals(AccessLevel.FULL, PermissionPolicy.accessLevel(33, full))
+        assertEquals(AccessLevel.NONE, PermissionPolicy.accessLevel(33, partial))
+        assertEquals(AccessLevel.FULL, PermissionPolicy.accessLevel(26, setOf(PermissionPolicy.READ_EXTERNAL_STORAGE)))
+        assertEquals(AccessLevel.NONE, PermissionPolicy.accessLevel(26, emptySet()))
+    }
+
+    @Test
     fun deleteCapabilityRequiresAndroid11() {
         assertFalse(DeleteCapability.supportsSystemDelete(26))
         assertFalse(DeleteCapability.supportsSystemDelete(29))

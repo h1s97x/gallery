@@ -39,11 +39,12 @@ The format is based on Keep a Changelog.
 - 图集页改版：置顶六张卡片（最近项目 / 相机 / 视频 / 截屏录屏 / 个人收藏 / 实况照片，`PinnedAlbum`）带计数与「调整」排序弹层（`GalleryPreferences.loadPinnedOrder/savePinnedOrder` 持久化）；按媒体类型分组（`MediaTypeGroup` 实况照片 / GIF / 全景，`MediaClassifier` 基于文件名、MIME、XMP 等本地识别）；「更多项目」入口（最近删除 / 清理建议 / 私密图集 / 地点）；改为 12 格基础网格混排分区、置顶卡与普通相册卡。
 - 查看器：底部左侧新增关闭圆钮与「日 / 月 / 年」胶囊（`ViewerBottomControls`），图片左下角叠加随粒度变化的大日期浮层；`ViewerScreen` 新增 `scale` / `onScaleChange` 参数。
 - 最近删除：`StorageModels`（`TrashEntry` / `TrashStore`）、`FileTrashStore`（副本存 `filesDir/trash`、索引存 SharedPreferences、30 天保留）、`TrashScreen`；删除前通过 `snapshotForTrash` 留副本，取消系统删除弹窗调用 `discardTrashSnapshot` 回滚；支持恢复（写入 `Pictures/GalleryRestore` 或 `Movies/GalleryRestore`）、单项永久删除与清空。
-- 清理建议：`CleanupAdvisor`（大文件 ≥20 MB、重复项按文件名 + 大小分组且默认保留首项、截图）与 `CleanupScreen`，支持标签切换、可删项全选、多选删除；删除复用系统确认并进入最近删除。
+- 清理建议：`CleanupAdvisor`（大文件 ≥20 MB、重复项按大小 / 分辨率 / 时长 / 类型分组且默认保留首项、截图）与 `CleanupScreen`，支持标签切换、可删项全选、多选删除；删除复用系统确认并进入最近删除。
 - 私密图集：`PrivateEntry` / `PrivateVault`、`FilePrivateVault`（AES-256-GCM 加密到 `filesDir/private_album/<id>.enc`，密钥存应用私有 SharedPreferences，播放缓存到 `cacheDir/private_playback`）与 `PrivateAlbumScreen`（列表、选择器、解密缩略图与全屏图片 / 视频预览、移除确认）；`GalleryViewModel.addToPrivate` / `removePrivateEntries` / `readPrivateBytes` / `exportPrivateForPlayback`，`privateSourceIds` 让已移入项在应用内隐藏。
 - 地点：`LocationGrouper`（`GeoPoint` / `LocationAlbum` / `LocationProvider`）、`ExifLocationReader`（系统 `ExifInterface` 读取图片 GPS 经纬度）与 `LocationsScreen`（两列封面卡片，不联网、不做地图）。
 - 新增图标：`GalleryIcons` 追加 `More` / `ChevronRight` / `Lock` / `History` / `Pin` / `Clean` / `Live` / `Panorama` / `Gif` / `Tune`。
-- 单元测试：新增 `RedesignDomainTest`、`TimelineScaleTest` 等，JVM 单测由 90 个增至 112 个；`GalleryViewModelTest` 注入 `locationProvider` / `trashStore` / `privateVault` 与置顶顺序偏好。
+- 单元测试：新增 `TimelineBucketsTest`、`DateRangeFormatterTest`、`GalleryUiStateTest`、`GalleryViewModelRedesignTest` 并补充各领域测试边界用例，JVM 单测由 90 个增至 148 个（24 个测试类）；`GalleryViewModelTest` 注入 `locationProvider` / `trashStore` / `privateVault` 与置顶顺序偏好。
+- 真机 / 模拟器验收文档：新增 `docs/ACCEPTANCE.md`，按权限、时间轴、图集、查看器、最近删除、清理建议、私密图集、地点与健壮性编号列出验收步骤、预期结果与已知限制。
 
 ### Changed
 
@@ -70,6 +71,8 @@ The format is based on Keep a Changelog.
 - 视频页播放 / 暂停按钮与进度条控件：此前外层按 `showControls` 直接移除组合，导致 `AnimatedVisibility` 的退出动画不会播放；改为控件常驻组合、仅切换可见性，播放中点击画面隐藏控件时恢复淡出 / 下滑动画，未就绪时仍只显示加载指示。
 - 滑入或切回视频页时不自动续播：此前只在页面首次进入时开始播放，滑到别的页再滑回来会停在暂停态；改为 `active` 变为 true 且播放器已就绪、未播完、当前不在播放时自动 `start()`，离开时暂停并重置播放状态（`ViewerScreen.kt` 的 `VideoPage`）。模拟器验证：直接打开、滑入、切回均自动播放，切走即暂停。
 - 进度条拖动与控件淡出复核（无代码改动）：用关键帧齐全的合成视频实测，暂停态拖动即时换帧、拖动后播放从新位置继续、播放中拖动跳转正确；`screenrecord` 生成只有单个关键帧的视频在模拟器解码器上无法中途 seek，属文件特性，已在 `README.md` 已知限制注明。
+- 私密图集隐藏项泄漏到派生列表：把媒体移入 / 移出私密图集或启动时加载私密条目后，相册聚合、总数、已加载的清理建议与地点图集原先仍按全量媒体计算；现统一经 `derivePrivateVisibility` 按隐藏集合重算，移出时若地点页已加载会重新分组恢复地点。
+- 旧系统恢复最近删除失败：`FileTrashStore.restoreToMediaStore` 在 API 26–28 上会写入不存在的 `RELATIVE_PATH` 与 `IS_PENDING` 列；现仅在 API 29+ 写入，旧系统恢复时直接插入并写入字节。
 
 ## [0.0.1] - 2026-12-29
 

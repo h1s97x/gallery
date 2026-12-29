@@ -4,7 +4,9 @@
 
 ## 本轮改版（时间轴 / 图集 / 查看器 / 私密图集 / 清理建议 / 最近删除 / 地点）
 
-- **静态验证**：JVM 单测 112 个全过（20 个测试类，含新增 `TimelineScaleTest`、`CleanupAdvisorTest`、`LocationGrouperTest`、`MediaClassifierTest`、`PinnedAlbumTest` 与 `RedesignDomainTest`），`assembleDebug` 成功；版本号保持 `0.0.1`，未申请 `INTERNET` 权限，未引入第三方 SDK。
+- **静态验证**：JVM 单测 148 个全过（24 个测试类，新增 `TimelineBucketsTest`、`DateRangeFormatterTest`、`GalleryUiStateTest`、`GalleryViewModelRedesignTest`，并补充 `TimelineScaleTest`、`CleanupAdvisorTest`、`LocationGrouperTest`、`MediaClassifierTest`、`PinnedAlbumTest`），`assembleDebug` 成功；未申请 `INTERNET` 权限，未引入第三方 SDK。
+- **真机 / 模拟器验收步骤**：见 `docs/ACCEPTANCE.md`（按模块编号，含预期结果与已知限制）。
+- **本轮夜间自驱修复**：私密图集隐藏集合变化后同步重算相册聚合 / 总数 / 清理建议 / 地点图集（此前会泄漏已隐藏项）；`FileTrashStore` 恢复时仅在 API 29+ 写入 `RELATIVE_PATH` 与 `IS_PENDING`，避免旧系统列不存在导致恢复失败。
 - **明确不做**：创作页（裁剪 / 旋转 / 翻转 / 滤镜）、隐私说明页、人物 / 智能分类 / OCR 按文字选图、云相册、地图、音乐贴图。
 - **未在真机 / 模拟器验证（全部仅 JVM 单测与编译覆盖）**：
   - 照片页：日 / 月 / 年三档视图切换与卡片布局、「今天 / 昨天 / 日期」分组头随「日期视图」显隐、日期范围副标题（如「2026年12月28日至29日」）、底部左侧粒度圆钮与双指捏合缩放切换、沉浸视图、右上三点菜单（视图 / 沉浸视图 / 日期视图 / 选择 / 网格密度）。
@@ -14,7 +16,8 @@
   - 清理建议：大文件（≥20 MB）/ 重复项分组保留首项 / 截图三类切换、可删项全选与多选删除、删除后建议重新计算。
   - 私密图集：选择器多选与全选、AES-256-GCM 加密写入与系统删除联动（用户取消弹窗时原文件保留、仅应用内隐藏）、缩略图按需解密、全屏图片预览、视频解密到缓存并用 `VideoView` 播放、移除条目确认、重启后隐藏 id 与条目持久化、清理播放缓存。
   - 地点：EXIF GPS 读取与按地点聚合、地点卡片封面 / 名称 / 数量、点入虚拟图集；无 GPS 设备上的空状态。
-  - 原子提交与单测覆盖范围：`selectIds`、最近删除快照 / 丢弃 / 恢复、私密图集增删、清理建议切换、地点加载等 ViewModel 行为；部分 ViewModel 新分支未单独写单测（依赖注入的存储实现仅在真机路径验证）。
+  - 原子提交与单测覆盖范围：ViewModel 的 `selectIds`、时间轴缩放 / 沉浸 / 日期视图开关、置顶顺序持久化、虚拟图集与地点图集、最近删除快照 / 丢弃 / 删除 / 清空 / 恢复、清理建议切换与重算、地点加载与过滤、私密图集增删 / 隐藏联动 / 解密读取与播放导出均有 JVM 单测；`GalleryUiState` 可见列表过滤、`TimelineBuckets` 月 / 年分桶与时区边界、`DateRangeFormatter` 各档文案与跨年边界也已覆盖。
+  - 仍缺：私密图集「移出解密还原到媒体库」；真机或带旧日期媒体的环境补验多日分组头、多指捏合缩放、部分访问分支、单色主题图标与各存储流程。
 
 ## 设备实测
 
@@ -55,4 +58,4 @@
 - **视频**：基于系统 `VideoView` + 捕获的 `MediaPlayer`，已支持播放 / 暂停、拖动进度、0.5×–2.0× 倍速、静音切换与循环播放（新增项仅 JVM 单测与构建覆盖，未实测）；没有音量手势调节；不支持自动循环以外的播放列表能力，无视频缩略图帧抽取以外的编辑能力。
 - **相册管理**：未实现相册重命名 / 新建相册 / 移动 / 复制、回收站。
 - **界面**：仅简体中文；未做桌面小组件；平板 / 折叠屏自适应列数与桌面长按快捷方式已实现但未在大屏设备 / 桌面验证；无障碍语义已补充但 TalkBack 逐项朗读未测。
-- **工程与发布**：无 release / AAB 构建与签名配置；仓库已配置 `origin`（CNB，Private），按用户要求**尚未 push**，本地 `main` 领先远端若干提交；CI 未配置。
+- **工程与发布**：无 release / AAB 构建与签名配置；仓库已配置 `origin`（CNB，Private），本地 `main` 已推送；CI 未配置。

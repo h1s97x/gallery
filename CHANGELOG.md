@@ -6,7 +6,7 @@ The format is based on Keep a Changelog.
 
 ## [0.0.2] - 2026-12-30
 
-本版本包含时间轴视图、图集页、查看器胶囊、最近删除、清理建议、私密图集与地点改版，以及夜间自驱补充的边界修复、151 项 JVM 单测与真机 / 模拟器验收文档；版本号由 0.0.1 升至 0.0.2（`VERSION_CODE=2`）。
+本版本包含时间轴视图、图集页、查看器胶囊、最近删除、清理建议、私密图集与地点改版，以及夜间自驱补充的边界修复、158 项 JVM 单测与真机 / 模拟器验收文档；版本号由 0.0.1 升至 0.0.2（`VERSION_CODE=2`）。
 
 ### Added
 
@@ -42,10 +42,10 @@ The format is based on Keep a Changelog.
 - 查看器：底部左侧新增关闭圆钮与「日 / 月 / 年」胶囊（`ViewerBottomControls`），图片左下角叠加随粒度变化的大日期浮层；`ViewerScreen` 新增 `scale` / `onScaleChange` 参数。
 - 最近删除：`StorageModels`（`TrashEntry` / `TrashStore`）、`FileTrashStore`（副本存 `filesDir/trash`、索引存 SharedPreferences、30 天保留）、`TrashScreen`；删除前通过 `snapshotForTrash` 留副本，取消系统删除弹窗调用 `discardTrashSnapshot` 回滚；支持恢复（写入 `Pictures/GalleryRestore` 或 `Movies/GalleryRestore`）、单项永久删除与清空。
 - 清理建议：`CleanupAdvisor`（大文件 ≥20 MB、重复项按大小 / 分辨率 / 时长 / 类型分组且默认保留首项、截图）与 `CleanupScreen`，支持标签切换、可删项全选、多选删除；删除复用系统确认并进入最近删除。
-- 私密图集：`PrivateEntry` / `PrivateVault`、`FilePrivateVault`（AES-256-GCM 加密到 `filesDir/private_album/<id>.enc`，密钥存应用私有 SharedPreferences，播放缓存到 `cacheDir/private_playback`）与 `PrivateAlbumScreen`（列表、选择器、解密缩略图与全屏图片 / 视频预览、移除确认）；`GalleryViewModel.addToPrivate` / `removePrivateEntries` / `restorePrivateEntries` / `readPrivateBytes` / `exportPrivateForPlayback`，`privateSourceIds` 让已移入项在应用内隐藏；私密查看器「移出」把密文解密写回系统相册 `Pictures/GalleryRestore` 或 `Movies/GalleryRestore` 并移除加密条目，结果通过 Snackbar 提示；私密条目进出时同步重算相册聚合 / 总数 / 清理建议 / 地点分组。
+- 私密图集：`PrivateEntry` / `PrivateVault`、`FilePrivateVault`（AES-256-GCM 加密到 `filesDir/private_album/<id>.enc`，密钥存应用私有 SharedPreferences，播放缓存到 `cacheDir/private_playback`）与 `PrivateAlbumScreen`（列表、选择器、解密缩略图与全屏图片 / 视频预览、移除确认）；`GalleryViewModel.addToPrivate` / `removePrivateEntries` / `restorePrivateEntries` / `readPrivateBytes` / `exportPrivateForPlayback`，`privateSourceIds` 让已移入项在应用内隐藏；私密查看器「移出」把密文解密写回系统相册 `Pictures/GalleryRestore` 或 `Movies/GalleryRestore` 并移除加密条目，结果通过 Snackbar 提示；私密条目进出时同步重算相册聚合 / 总数 / 清理建议 / 地点分组；加解密抽为纯 JCE `PrivateCrypto` 并补 JVM 单测；系统删除弹窗待确认 id 与最近删除副本 id 改用 `rememberSaveable`，旋转屏幕 / 进程重建不丢失确认结果。
 - 地点：`LocationGrouper`（`GeoPoint` / `LocationAlbum` / `LocationProvider`）、`ExifLocationReader`（系统 `ExifInterface` 读取图片 GPS 经纬度）与 `LocationsScreen`（两列封面卡片，不联网、不做地图）。
 - 新增图标：`GalleryIcons` 追加 `More` / `ChevronRight` / `Lock` / `History` / `Pin` / `Clean` / `Live` / `Panorama` / `Gif` / `Tune`。
-- 单元测试：新增 `TimelineBucketsTest`、`DateRangeFormatterTest`、`GalleryUiStateTest`、`GalleryViewModelRedesignTest` 并补充各领域测试边界用例，JVM 单测由 90 个增至 151 个（24 个测试类）；`GalleryViewModelTest` 注入 `locationProvider` / `trashStore` / `privateVault` 与置顶顺序偏好；覆盖私密图集移出成功 / 部分失败 / 全部失败与恢复 / 移出结果提示。
+- 单元测试：新增 `TimelineBucketsTest`、`DateRangeFormatterTest`、`GalleryUiStateTest`、`GalleryViewModelRedesignTest`、`PrivateCryptoTest` 并补充各领域测试边界用例，JVM 单测由 90 个增至 158 个（25 个测试类）；`GalleryViewModelTest` 注入 `locationProvider` / `trashStore` / `privateVault` 与置顶顺序偏好；覆盖私密图集移出成功 / 部分失败 / 全部失败与恢复 / 移出结果提示，以及 AES-256-GCM 往返、随机 IV、篡改 / 错误密钥 / 非法密钥长度 / 过短密文校验。
 - 真机 / 模拟器验收文档：新增 `docs/ACCEPTANCE.md`，按权限、时间轴、图集、查看器、最近删除、清理建议、私密图集、地点与健壮性编号列出验收步骤、预期结果与已知限制。
 
 ### Changed

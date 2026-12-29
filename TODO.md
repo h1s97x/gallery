@@ -4,9 +4,9 @@
 
 ## 本轮改版（时间轴 / 图集 / 查看器 / 私密图集 / 清理建议 / 最近删除 / 地点）
 
-- **静态验证**：JVM 单测 151 个全过（24 个测试类，新增 `TimelineBucketsTest`、`DateRangeFormatterTest`、`GalleryUiStateTest`、`GalleryViewModelRedesignTest`，并补充 `TimelineScaleTest`、`CleanupAdvisorTest`、`LocationGrouperTest`、`MediaClassifierTest`、`PinnedAlbumTest`），`assembleDebug` 成功；版本号 `0.0.2`（`VERSION_CODE=2`），未申请 `INTERNET` 权限，未引入第三方 SDK。
+- **静态验证**：JVM 单测 158 个全过（25 个测试类，新增 `TimelineBucketsTest`、`DateRangeFormatterTest`、`GalleryUiStateTest`、`GalleryViewModelRedesignTest`、`PrivateCryptoTest`，并补充 `TimelineScaleTest`、`CleanupAdvisorTest`、`LocationGrouperTest`、`MediaClassifierTest`、`PinnedAlbumTest`），`assembleDebug` 成功；版本号 `0.0.2`（`VERSION_CODE=2`），未申请 `INTERNET` 权限，未引入第三方 SDK。
 - **真机 / 模拟器验收步骤**：见 `docs/ACCEPTANCE.md`（按模块编号，含预期结果与已知限制）。
-- **本轮夜间自驱修复**：私密图集隐藏集合变化后同步重算相册聚合 / 总数 / 清理建议 / 地点图集（此前会泄漏已隐藏项）；`FileTrashStore` 恢复时仅在 API 29+ 写入 `RELATIVE_PATH` 与 `IS_PENDING`，避免旧系统列不存在导致恢复失败；私密图集支持在查看器「移出」解密写回系统相册 `GalleryRestore` 目录并从私密图集移除，恢复 / 移出结果通过 Snackbar 提示成功与失败数量。
+- **本轮夜间自驱修复**：私密图集隐藏集合变化后同步重算相册聚合 / 总数 / 清理建议 / 地点图集（此前会泄漏已隐藏项）；`FileTrashStore` 恢复时仅在 API 29+ 写入 `RELATIVE_PATH` 与 `IS_PENDING`，避免旧系统列不存在导致恢复失败；私密图集支持在查看器「移出」解密写回系统相册 `GalleryRestore` 目录并从私密图集移除，恢复 / 移出结果通过 Snackbar 提示成功与失败数量；AES-256-GCM 加解密抽为纯 JCE `PrivateCrypto` 并补 7 个 JVM 单测；系统删除弹窗待确认集合改用 `rememberSaveable`，旋转屏幕 / 进程重建不丢失确认结果。
 - **明确不做**：创作页（裁剪 / 旋转 / 翻转 / 滤镜）、隐私说明页、人物 / 智能分类 / OCR 按文字选图、云相册、地图、音乐贴图。
 - **未在真机 / 模拟器验证（全部仅 JVM 单测与编译覆盖）**：
   - 照片页：日 / 月 / 年三档视图切换与卡片布局、「今天 / 昨天 / 日期」分组头随「日期视图」显隐、日期范围副标题（如「2026年12月28日至29日」）、底部左侧粒度圆钮与双指捏合缩放切换、沉浸视图、右上三点菜单（视图 / 沉浸视图 / 日期视图 / 选择 / 网格密度）。

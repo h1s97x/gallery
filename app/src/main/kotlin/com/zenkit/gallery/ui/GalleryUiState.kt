@@ -56,6 +56,8 @@ data class GalleryUiState(
     val selection: SelectionState = SelectionState(),
     val viewer: ViewerRoute? = null,
     val error: String? = null,
+    /** 一次性操作结果提示（Snackbar），消费后清空。 */
+    val message: String? = null,
     // ---- 本轮改版新增状态 ----
     val timelineScale: TimelineScale = TimelineScale.DEFAULT,
     val immersive: Boolean = false,

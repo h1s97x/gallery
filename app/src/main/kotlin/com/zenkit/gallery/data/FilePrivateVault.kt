@@ -1,8 +1,11 @@
 package com.zenkit.gallery.data
 
 import android.content.ContentResolver
+import android.content.ContentValues
 import android.content.Context
 import android.net.Uri
+import android.os.Build
+import android.provider.MediaStore
 import android.util.Base64
 import com.zenkit.gallery.domain.MediaItem
 import com.zenkit.gallery.domain.PrivateEntry
@@ -30,6 +33,7 @@ import javax.crypto.spec.SecretKeySpec
 class FilePrivateVault(
     context: Context,
     private val resolver: ContentResolver,
+    private val sdkInt: Int = Build.VERSION.SDK_INT,
     private val clockSec: () -> Long = { System.currentTimeMillis() / 1000L },
     private val io: CoroutineDispatcher = Dispatchers.IO,
 ) : PrivateVault {
@@ -112,6 +116,66 @@ class FilePrivateVault(
                 }
                 saveEntries(entries.filterNot { it.entry.id in entryIds })
             }
+        }
+    }
+
+    override suspend fun restore(entryIds: Set<String>): Set<String> {
+        if (entryIds.isEmpty()) return emptySet()
+        return withContext(io) {
+            mutex.withLock {
+                val entries = loadEntries()
+                val restored = LinkedHashSet<String>()
+                for (stored in entries) {
+                    if (stored.entry.id !in entryIds) continue
+                    val ok = runCatching { restoreToMediaStore(stored) }.getOrDefault(false)
+                    if (ok) restored += stored.entry.id
+                }
+                if (restored.isNotEmpty()) {
+                    saveEntries(entries.filterNot { it.entry.id in restored })
+                    entries.filter { it.entry.id in restored }.forEach { stored ->
+                        runCatching { File(dir, stored.fileName).delete() }
+                        runCatching { File(cacheDir, stored.entry.id).delete() }
+                    }
+                }
+                restored
+            }
+        }
+    }
+
+    private fun restoreToMediaStore(stored: StoredPrivate): Boolean {
+        val entry = stored.entry
+        val source = File(dir, stored.fileName)
+        if (!source.exists() || source.length() <= IV_BYTES) return false
+        val plain = decrypt(source.readBytes())
+        val collection = if (entry.isVideo) {
+            MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+        } else {
+            MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+        }
+        val name = entry.displayName.ifBlank { "restored_${entry.id}" }
+        val mime = entry.mimeType.ifBlank { if (entry.isVideo) "video/mp4" else "image/jpeg" }
+        val values = ContentValues().apply {
+            put(MediaStore.MediaColumns.DISPLAY_NAME, name)
+            put(MediaStore.MediaColumns.MIME_TYPE, mime)
+            if (sdkInt >= 29) {
+                put(
+                    MediaStore.MediaColumns.RELATIVE_PATH,
+                    if (entry.isVideo) "Movies/GalleryRestore/" else "Pictures/GalleryRestore/",
+                )
+                put(MediaStore.MediaColumns.IS_PENDING, 1)
+            }
+        }
+        val uri: Uri = resolver.insert(collection, values) ?: return false
+        return try {
+            resolver.openOutputStream(uri)?.use { it.write(plain) } ?: throw IllegalStateException("无法写入媒体库")
+            if (sdkInt >= 29) {
+                val done = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }
+                resolver.update(uri, done, null, null)
+            }
+            true
+        } catch (t: Throwable) {
+            runCatching { resolver.delete(uri, null, null) }
+            false
         }
     }
 

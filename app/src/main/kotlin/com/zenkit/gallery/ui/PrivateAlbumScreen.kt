@@ -94,6 +94,7 @@ fun PrivateAlbumScreen(
     onClearSelection: () -> Unit,
     onConfirmAdd: () -> Unit,
     onRemove: (Set<String>) -> Unit,
+    onRestore: (Set<String>) -> Unit,
     onReadBytes: suspend (PrivateEntry) -> ByteArray?,
     onExportPlayback: suspend (PrivateEntry) -> File?,
     modifier: Modifier = Modifier,
@@ -101,9 +102,11 @@ fun PrivateAlbumScreen(
     val palette = LocalGalleryPalette.current
     var viewing by remember { mutableStateOf<PrivateEntry?>(null) }
     var pendingRemove by remember { mutableStateOf<PrivateEntry?>(null) }
+    var pendingRestore by remember { mutableStateOf<PrivateEntry?>(null) }
     BackHandler {
         when {
             pendingRemove != null -> pendingRemove = null
+            pendingRestore != null -> pendingRestore = null
             viewing != null -> viewing = null
             state.privatePicking -> onCancelPick()
             else -> onClose()
@@ -136,8 +139,23 @@ fun PrivateAlbumScreen(
                 onExportPlayback = onExportPlayback,
                 onClose = { viewing = null },
                 onRemove = { pendingRemove = shown },
+                onRestore = { pendingRestore = shown },
             )
         }
+    }
+    pendingRestore?.let { entry ->
+        ConfirmDialog(
+            title = "移出到系统相册",
+            text = "「${entry.displayName.ifBlank { "未命名" }}」将解密写回系统相册的 GalleryRestore 目录，并从私密图集中移除加密副本。",
+            confirmLabel = "移出",
+            danger = false,
+            onConfirm = {
+                onRestore(setOf(entry.id))
+                pendingRestore = null
+                viewing = null
+            },
+            onDismiss = { pendingRestore = null },
+        )
     }
     pendingRemove?.let { entry ->
         ConfirmDialog(
@@ -372,6 +390,7 @@ private fun PrivateViewer(
     onExportPlayback: suspend (PrivateEntry) -> File?,
     onClose: () -> Unit,
     onRemove: () -> Unit,
+    onRestore: () -> Unit,
 ) {
     val palette = LocalGalleryPalette.current
     var playing by remember(entry.id) { mutableStateOf(false) }
@@ -473,8 +492,46 @@ private fun PrivateViewer(
                     fontSize = 11.sp,
                 )
             }
+            PrivateViewerTextButton(label = "移出", contentDescription = "移出到系统相册", onClick = onRestore)
+            Spacer(Modifier.width(6.dp))
             PrivateViewerButton(GalleryIcons.Lock, "移除私密文件", onRemove, tint = Color(0xFFFF8A80))
         }
+    }
+}
+
+@Composable
+private fun PrivateViewerTextButton(
+    label: String,
+    contentDescription: String,
+    onClick: () -> Unit,
+) {
+    val haptics = rememberHaptics()
+    val interactionSource = remember { MutableInteractionSource() }
+    Box(
+        modifier = Modifier
+            .height(42.dp)
+            .pressBounce(interactionSource, pressedScale = 0.86f)
+            .clip(CircleShape)
+            .background(Color(0x40000000))
+            .clickable(
+                interactionSource = interactionSource,
+                indication = ripple(color = Color.White.copy(alpha = 0.22f)),
+                role = Role.Button,
+                onClick = {
+                    haptics.tick()
+                    onClick()
+                },
+            )
+            .semantics { this.contentDescription = contentDescription }
+            .padding(horizontal = 14.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = label,
+            color = Color.White,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.SemiBold,
+        )
     }
 }
 

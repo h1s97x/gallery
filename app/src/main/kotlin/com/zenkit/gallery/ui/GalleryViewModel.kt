@@ -429,7 +429,17 @@ class GalleryViewModel(
         workScope.launch {
             val restored = runCatching { store.restore(entryIds) }.getOrDefault(emptySet())
             loadTrash()
-            if (restored.isNotEmpty()) refresh()
+            if (restored.isNotEmpty()) {
+                refresh()
+                val message = if (restored.size < entryIds.size) {
+                    "已恢复 ${restored.size} 项到系统相册，${entryIds.size - restored.size} 项失败"
+                } else {
+                    "已恢复 ${restored.size} 项到系统相册"
+                }
+                _state.update { it.copy(message = message) }
+            } else {
+                _state.update { it.copy(message = MSG_TRASH_RESTORE_FAILED) }
+            }
         }
     }
 
@@ -569,6 +579,34 @@ class GalleryViewModel(
                     entries.map { e -> e.sourceId }.toSet(),
                 )
             }
+            if (_state.value.locationsLoaded) loadLocations()
+        }
+    }
+
+    /**
+     * 把私密条目解密写回系统媒体库（GalleryRestore 目录）并从私密图集移除；
+     * 成功后刷新时间线与图集，失败条目继续保留在私密图集。
+     */
+    fun restorePrivateEntries(entryIds: Set<String>) {
+        if (entryIds.isEmpty()) return
+        val vault = privateVault ?: return
+        workScope.launch {
+            val restored = runCatching { vault.restore(entryIds) }.getOrDefault(emptySet())
+            val entries = runCatching { vault.list() }.getOrNull()
+                ?: _state.value.privateEntries.filterNot { it.id in restored }
+            val message = when {
+                restored.isEmpty() -> MSG_PRIVATE_RESTORE_FAILED
+                restored.size < entryIds.size ->
+                    "已移出 ${restored.size} 项到系统相册，${entryIds.size - restored.size} 项失败"
+                else -> "已移出 ${restored.size} 项到系统相册"
+            }
+            _state.update { s ->
+                derivePrivateVisibility(
+                    s.copy(privateEntries = entries, message = message),
+                    entries.map { e -> e.sourceId }.toSet(),
+                )
+            }
+            if (restored.isNotEmpty()) refresh()
             if (_state.value.locationsLoaded) loadLocations()
         }
     }
@@ -751,11 +789,17 @@ class GalleryViewModel(
         _state.update { it.copy(error = null) }
     }
 
+    fun consumeMessage() {
+        _state.update { it.copy(message = null) }
+    }
+
     companion object {
         const val ERROR_LOAD_PHOTOS = "读取相册失败，请稍后重试"
         const val ERROR_LOAD_MORE = "加载更多失败，请稍后重试"
         const val ERROR_LOAD_ALBUMS = "读取相册列表失败，请稍后重试"
         const val MSG_DELETE_UNSUPPORTED = "当前系统版本不支持应用内删除，请前往系统相册或文件管理删除"
+        const val MSG_TRASH_RESTORE_FAILED = "恢复失败，请检查存储空间后重试"
+        const val MSG_PRIVATE_RESTORE_FAILED = "移出失败，请检查存储空间后重试"
 
         /** 供界面层按 origin 快速取列表。 */
         fun itemsFor(state: GalleryUiState, origin: ViewerOrigin): List<MediaItem> =

@@ -220,6 +220,13 @@ private fun GalleryContent(viewModel: GalleryViewModel, imageLoader: MediaImageL
             snackbarHostState.showSnackbar(message)
         }
     }
+    LaunchedEffect(state.message) {
+        val message = state.message
+        if (message != null) {
+            viewModel.consumeMessage()
+            snackbarHostState.showSnackbar(message)
+        }
+    }
 
     Box(modifier = Modifier.fillMaxSize().background(palette.background)) {
         // 权限页与主界面之间淡入淡出
@@ -294,6 +301,7 @@ private fun GalleryContent(viewModel: GalleryViewModel, imageLoader: MediaImageL
                                     onClearSelection = viewModel::clearSelection,
                                     onConfirmAdd = { confirmPrivateAdd() },
                                     onRemove = viewModel::removePrivateEntries,
+                                    onRestore = viewModel::restorePrivateEntries,
                                     onReadBytes = viewModel::readPrivateBytes,
                                     onExportPlayback = viewModel::exportPrivateForPlayback,
                                 )

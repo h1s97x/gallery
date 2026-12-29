@@ -27,6 +27,12 @@ interface PrivateVault {
     /** 永久删除私密副本。 */
     suspend fun remove(entryIds: Set<String>)
 
+    /**
+     * 解密并写回系统媒体库（Pictures / Movies 下的 GalleryRestore 目录），
+     * 成功写回的条目从私密图集移除；返回成功移出的条目 id。
+     */
+    suspend fun restore(entryIds: Set<String>): Set<String> = emptySet()
+
     /** 解密读取完整字节（图片展示用）。 */
     suspend fun readBytes(entry: PrivateEntry): ByteArray?
 

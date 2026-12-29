@@ -100,6 +100,14 @@ private class FakePrivateVault : PrivateVault {
         entries.removeAll { it.id in entryIds }
     }
 
+    var restoreResult: Set<String>? = null
+
+    override suspend fun restore(entryIds: Set<String>): Set<String> {
+        val result = restoreResult ?: entryIds.filter { id -> entries.any { it.id == id } }.toSet()
+        entries.removeAll { it.id in result }
+        return result
+    }
+
     override suspend fun readBytes(entry: PrivateEntry): ByteArray? {
         if (throwOnRead) throw IllegalStateException("read boom")
         return readResult ?: bytes[entry.id]
@@ -371,18 +379,23 @@ class GalleryViewModelRedesignTest {
         assertEquals(listOf("t-2"), vm.state.value.trash.map { it.id })
         assertTrue(vm.state.value.trashLoaded)
 
-        // 恢复失败：条目保留，不触发刷新
+        // 恢复失败：条目保留，不触发刷新，提示失败
         trash.restoreResult = emptySet()
         val queriesBefore = repo.queries.size
         vm.restoreTrash(setOf("t-2"))
         assertEquals(listOf("t-2"), vm.state.value.trash.map { it.id })
         assertEquals(queriesBefore, repo.queries.size)
+        assertEquals(GalleryViewModel.MSG_TRASH_RESTORE_FAILED, vm.state.value.message)
+        vm.consumeMessage()
+        assertNull(vm.state.value.message)
 
-        // 恢复成功：刷新时间线与相册
+        // 恢复成功：刷新时间线与相册，提示结果
         trash.restoreResult = null
         vm.restoreTrash(setOf("t-2"))
         assertTrue(vm.state.value.trash.isEmpty())
         assertTrue(repo.queries.size > queriesBefore, "恢复成功后刷新时间线")
+        assertEquals("已恢复 1 项到系统相册", vm.state.value.message)
+        vm.consumeMessage()
 
         // 再次快照：永久删除 + 清空
         vm.snapshotForTrash(setOf(3L))
@@ -576,6 +589,77 @@ class GalleryViewModelRedesignTest {
         assertEquals(2, state.albums.sumOf { it.itemCount })
         assertEquals(2, state.locationAlbums.single().itemCount, "移出私密后重新读取地点并恢复该项")
         assertEquals(2, provider.reads)
+    }
+
+    @Test
+    fun privateRestoreExportsEntryClearsHiddenAndReloads() = runTest {
+        val repo = FakeRepository(listOf(sampleItem(1, dateAddedSec = 300), sampleItem(2, dateAddedSec = 200)))
+        val provider = FakeLocationProvider(
+            mapOf(1L to GeoPoint(31.23, 121.47), 2L to GeoPoint(31.23, 121.47)),
+        )
+        val vault = FakePrivateVault()
+        val vm = newViewModel(repo, locations = provider, vault = vault)
+        vm.refresh()
+        vm.openExtra(ExtraScreen.LOCATIONS)
+        assertEquals(2, vm.state.value.locationAlbums.single().itemCount)
+        vm.addToPrivate(setOf(1L))
+        assertEquals(setOf(1L), vm.state.value.privateSourceIds)
+        assertEquals(1, vm.state.value.locationAlbums.single().itemCount)
+        val readsBefore = provider.reads
+        val queriesBefore = repo.queries.size
+
+        vm.restorePrivateEntries(setOf("p-1"))
+        val state = vm.state.value
+        assertTrue(state.privateEntries.isEmpty())
+        assertTrue(state.privateSourceIds.isEmpty())
+        assertEquals("已移出 1 项到系统相册", state.message)
+        assertEquals(2, state.totalCount)
+        assertEquals(2, state.albums.sumOf { it.itemCount })
+        assertTrue(repo.queries.size > queriesBefore, "移出成功后刷新时间线")
+        assertEquals(readsBefore + 1, provider.reads, "地点页已加载时重新读取地点")
+        assertEquals(2, state.locationAlbums.single().itemCount, "地点分组随刷新结果恢复")
+        vm.consumeMessage()
+        assertNull(vm.state.value.message)
+    }
+
+    @Test
+    fun privateRestorePartialFailureKeepsRemainingEntryHidden() = runTest {
+        val repo = FakeRepository((1L..3L).map { sampleItem(it) })
+        val vault = FakePrivateVault()
+        val vm = newViewModel(repo, vault = vault)
+        vm.refresh()
+        vm.addToPrivate(setOf(1L, 2L))
+        assertEquals(setOf(1L, 2L), vm.state.value.privateSourceIds)
+
+        vault.restoreResult = setOf("p-1")
+        vm.restorePrivateEntries(setOf("p-1", "p-2"))
+        val state = vm.state.value
+        assertEquals(listOf("p-2"), state.privateEntries.map { it.id })
+        assertEquals(setOf(2L), state.privateSourceIds)
+        assertEquals("已移出 1 项到系统相册，1 项失败", state.message)
+        assertEquals(2, state.totalCount)
+
+        // 全部失败：保留条目并提示失败
+        vault.restoreResult = emptySet()
+        vm.restorePrivateEntries(setOf("p-2"))
+        assertEquals(listOf("p-2"), vm.state.value.privateEntries.map { it.id })
+        assertEquals(GalleryViewModel.MSG_PRIVATE_RESTORE_FAILED, vm.state.value.message)
+    }
+
+    @Test
+    fun privateRestoreNoOpWithoutVaultEmptyOrUnknown() = runTest {
+        val repo = FakeRepository((1L..2L).map { sampleItem(it) })
+        val vault = FakePrivateVault()
+        val vm = newViewModel(repo, vault = vault)
+        vm.refresh()
+        vm.restorePrivateEntries(emptySet())
+        vm.restorePrivateEntries(setOf("missing"))
+        assertEquals(GalleryViewModel.MSG_PRIVATE_RESTORE_FAILED, vm.state.value.message)
+        assertTrue(vault.entries.isEmpty())
+
+        val noVault = newViewModel(repo)
+        noVault.restorePrivateEntries(setOf("p-1"))
+        assertNull(noVault.state.value.message)
     }
 
     @Test

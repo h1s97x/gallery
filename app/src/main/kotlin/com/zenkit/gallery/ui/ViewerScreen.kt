@@ -203,10 +203,14 @@ fun ViewerScreen(
             AnimatedContent(
                 targetState = overlayText,
                 transitionSpec = {
-                    (fadeIn(GalleryMotion.mediumTween()) +
-                        slideInVertically(GalleryMotion.mediumTween()) { it / 4 }) togetherWith
-                        (fadeOut(GalleryMotion.fastTween()) +
-                            slideOutVertically(GalleryMotion.fastTween()) { -it / 4 })
+                    (
+                        fadeIn(GalleryMotion.mediumTween()) +
+                            slideInVertically(GalleryMotion.mediumTween()) { it / 4 }
+                        ) togetherWith
+                        (
+                            fadeOut(GalleryMotion.fastTween()) +
+                                slideOutVertically(GalleryMotion.fastTween()) { -it / 4 }
+                            )
                 },
                 modifier = Modifier
                     .align(Alignment.BottomStart)
@@ -294,10 +298,14 @@ private fun BoxScope.ViewerTopBar(
             AnimatedContent(
                 targetState = index,
                 transitionSpec = {
-                    (fadeIn(GalleryMotion.fastTween()) +
-                        slideInVertically(GalleryMotion.mediumTween()) { it / 2 }) togetherWith
-                        (fadeOut(GalleryMotion.fastTween()) +
-                            slideOutVertically(GalleryMotion.fastTween()) { -it / 2 })
+                    (
+                        fadeIn(GalleryMotion.fastTween()) +
+                            slideInVertically(GalleryMotion.mediumTween()) { it / 2 }
+                        ) togetherWith
+                        (
+                            fadeOut(GalleryMotion.fastTween()) +
+                                slideOutVertically(GalleryMotion.fastTween()) { -it / 2 }
+                            )
                 },
                 label = "viewerIndex",
             ) { page ->
@@ -464,14 +472,16 @@ private fun FavoriteActionButton(favorite: Boolean, onToggle: () -> Unit) {
             AnimatedContent(
                 targetState = favorite,
                 transitionSpec = {
-                    (fadeIn(GalleryMotion.fastTween()) +
-                        scaleIn(
-                            animationSpec = spring(
-                                dampingRatio = 0.5f,
-                                stiffness = Spring.StiffnessMediumLow,
-                            ),
-                            initialScale = 0.4f,
-                        )) togetherWith fadeOut(GalleryMotion.fastTween())
+                    (
+                        fadeIn(GalleryMotion.fastTween()) +
+                            scaleIn(
+                                animationSpec = spring(
+                                    dampingRatio = 0.5f,
+                                    stiffness = Spring.StiffnessMediumLow,
+                                ),
+                                initialScale = 0.4f,
+                            )
+                        ) togetherWith fadeOut(GalleryMotion.fastTween())
                 },
                 contentAlignment = Alignment.Center,
                 label = "favoriteIcon",

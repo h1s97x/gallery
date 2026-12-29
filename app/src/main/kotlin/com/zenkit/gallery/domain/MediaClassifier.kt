@@ -26,8 +26,10 @@ object MediaClassifier {
     fun isLivePhoto(item: MediaItem): Boolean = !item.isVideo && item.isMotionPhoto
 
     fun isGif(item: MediaItem): Boolean =
-        !item.isVideo && (item.mimeType.equals("image/gif", ignoreCase = true) ||
-            item.displayName.endsWith(".gif", ignoreCase = true))
+        !item.isVideo && (
+            item.mimeType.equals("image/gif", ignoreCase = true) ||
+                item.displayName.endsWith(".gif", ignoreCase = true)
+            )
 
     fun isPanorama(item: MediaItem): Boolean {
         if (item.isVideo || isGif(item)) return false

@@ -22,8 +22,9 @@ object PermissionPolicy {
     }
 
     fun hasAccess(sdkInt: Int, granted: Set<String>): Boolean = when {
-        sdkInt >= 34 -> READ_MEDIA_VISUAL_USER_SELECTED in granted ||
-            (READ_MEDIA_IMAGES in granted && READ_MEDIA_VIDEO in granted)
+        sdkInt >= 34 ->
+            READ_MEDIA_VISUAL_USER_SELECTED in granted ||
+                (READ_MEDIA_IMAGES in granted && READ_MEDIA_VIDEO in granted)
         sdkInt >= 33 -> READ_MEDIA_IMAGES in granted && READ_MEDIA_VIDEO in granted
         else -> READ_EXTERNAL_STORAGE in granted
     }

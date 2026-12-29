@@ -80,7 +80,6 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.zenkit.gallery.data.MediaImageLoader
 import com.zenkit.gallery.domain.AccessLevel
-import com.zenkit.gallery.domain.DeleteCapability
 import com.zenkit.gallery.domain.PermissionPolicy
 import com.zenkit.gallery.ui.components.GalleryIcons
 import com.zenkit.gallery.ui.components.LocalImageLoader
@@ -318,10 +317,14 @@ private fun GalleryContent(viewModel: GalleryViewModel, imageLoader: MediaImageL
                                     targetState = state.tab,
                                     transitionSpec = {
                                         val forward = targetState.ordinal > initialState.ordinal
-                                        (fadeIn(GalleryMotion.mediumTween()) +
-                                            slideInHorizontally(GalleryMotion.mediumTween()) { if (forward) it / 10 else -it / 10 }) togetherWith
-                                            (fadeOut(GalleryMotion.fastTween()) +
-                                                slideOutHorizontally(GalleryMotion.fastTween()) { if (forward) -it / 12 else it / 12 })
+                                        (
+                                            fadeIn(GalleryMotion.mediumTween()) +
+                                                slideInHorizontally(GalleryMotion.mediumTween()) { if (forward) it / 10 else -it / 10 }
+                                            ) togetherWith
+                                            (
+                                                fadeOut(GalleryMotion.fastTween()) +
+                                                    slideOutHorizontally(GalleryMotion.fastTween()) { if (forward) -it / 12 else it / 12 }
+                                                )
                                     },
                                     label = "tabContent",
                                 ) { tab ->

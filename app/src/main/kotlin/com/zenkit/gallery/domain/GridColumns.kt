@@ -4,7 +4,8 @@ package com.zenkit.gallery.domain
 enum class GridColumns(val columns: Int) {
     THREE(3),
     FOUR(4),
-    FIVE(5);
+    FIVE(5),
+    ;
 
     companion object {
         val DEFAULT = FOUR

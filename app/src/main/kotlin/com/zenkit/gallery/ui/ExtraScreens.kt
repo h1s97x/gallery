@@ -20,11 +20,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items as gridItems
-import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
@@ -70,9 +68,9 @@ import com.zenkit.gallery.ui.components.SelectionMark
 import com.zenkit.gallery.ui.components.VideoBadge
 import com.zenkit.gallery.ui.components.pressBounce
 import com.zenkit.gallery.ui.components.rememberHaptics
-import com.zenkit.gallery.ui.theme.GalleryMotion
 import com.zenkit.gallery.ui.theme.GalleryShapes
 import com.zenkit.gallery.ui.theme.LocalGalleryPalette
+import androidx.compose.foundation.lazy.grid.items as gridItems
 
 // ---------- 通用小组件 ----------
 

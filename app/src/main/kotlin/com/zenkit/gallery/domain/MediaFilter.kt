@@ -5,7 +5,8 @@ enum class MediaFilter {
     ALL,
     IMAGES,
     VIDEOS,
-    FAVORITES;
+    FAVORITES,
+    ;
 
     fun matches(item: MediaItem, favorites: Set<Long>): Boolean = when (this) {
         ALL -> true

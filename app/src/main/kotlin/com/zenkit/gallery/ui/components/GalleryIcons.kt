@@ -152,10 +152,26 @@ object GalleryIcons {
     /** 2×2 方格：网格密度入口。 */
     val Grid: ImageVector by lazy {
         strokeIcon("Grid") {
-            moveTo(4f, 4f); lineTo(10.5f, 4f); lineTo(10.5f, 10.5f); lineTo(4f, 10.5f); close()
-            moveTo(13.5f, 4f); lineTo(20f, 4f); lineTo(20f, 10.5f); lineTo(13.5f, 10.5f); close()
-            moveTo(4f, 13.5f); lineTo(10.5f, 13.5f); lineTo(10.5f, 20f); lineTo(4f, 20f); close()
-            moveTo(13.5f, 13.5f); lineTo(20f, 13.5f); lineTo(20f, 20f); lineTo(13.5f, 20f); close()
+            moveTo(4f, 4f)
+            lineTo(10.5f, 4f)
+            lineTo(10.5f, 10.5f)
+            lineTo(4f, 10.5f)
+            close()
+            moveTo(13.5f, 4f)
+            lineTo(20f, 4f)
+            lineTo(20f, 10.5f)
+            lineTo(13.5f, 10.5f)
+            close()
+            moveTo(4f, 13.5f)
+            lineTo(10.5f, 13.5f)
+            lineTo(10.5f, 20f)
+            lineTo(4f, 20f)
+            close()
+            moveTo(13.5f, 13.5f)
+            lineTo(20f, 13.5f)
+            lineTo(20f, 20f)
+            lineTo(13.5f, 20f)
+            close()
         }
     }
 

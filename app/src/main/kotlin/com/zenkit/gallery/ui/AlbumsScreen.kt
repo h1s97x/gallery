@@ -67,7 +67,6 @@ import androidx.compose.ui.unit.sp
 import com.zenkit.gallery.domain.AdaptiveLayout
 import com.zenkit.gallery.domain.Album
 import com.zenkit.gallery.domain.AlbumSort
-import com.zenkit.gallery.domain.MediaClassifier
 import com.zenkit.gallery.domain.MediaFormatter
 import com.zenkit.gallery.domain.MediaItem
 import com.zenkit.gallery.domain.MediaTypeGroup

@@ -1,0 +1,57 @@
+package com.zenkit.gallery.domain
+
+import com.zenkit.gallery.sampleItem
+import kotlin.test.Test
+import kotlin.test.assertEquals
+
+class CleanupAdvisorTest {
+
+    @Test
+    fun bigFilesSortedBySizeAndThreshold() {
+        val big = sampleItem(1, sizeBytes = 30L * 1024 * 1024, name = "big1.mp4", isVideo = true)
+        val bigger = sampleItem(2, sizeBytes = 50L * 1024 * 1024, name = "big2.mp4", isVideo = true)
+        val edge = sampleItem(3, sizeBytes = CleanupAdvisor.BIG_FILE_BYTES, name = "edge.jpg")
+        val small = sampleItem(4, sizeBytes = 1024L, name = "small.jpg")
+        val result = CleanupAdvisor.analyze(listOf(big, bigger, edge, small))
+        assertEquals(listOf(2L, 1L, 3L), result.bigFiles.map { it.id })
+        assertEquals(50L * 1024 * 1024 + 30L * 1024 * 1024 + CleanupAdvisor.BIG_FILE_BYTES, result.bigFileBytes)
+    }
+
+    @Test
+    fun duplicatesKeepNewestAndSkipZeroSize() {
+        val old = sampleItem(1, sizeBytes = 5000L, dateAddedSec = 100L)
+        val new = sampleItem(2, sizeBytes = 5000L, dateAddedSec = 300L)
+        val mid = sampleItem(3, sizeBytes = 5000L, dateAddedSec = 200L)
+        val diffRes = sampleItem(4, sizeBytes = 5000L, width = 1000, height = 1000)
+        val zeroA = sampleItem(5, sizeBytes = 0L)
+        val zeroB = sampleItem(6, sizeBytes = 0L)
+        val result = CleanupAdvisor.analyze(listOf(old, new, mid, diffRes, zeroA, zeroB))
+        assertEquals(1, result.duplicateGroups.size)
+        val group = result.duplicateGroups.first()
+        assertEquals(listOf(2L, 3L, 1L), group.items.map { it.id })
+        assertEquals(listOf(3L, 1L), group.removable.map { it.id })
+        assertEquals(10_000L, group.reclaimableBytes)
+        assertEquals(10_000L, result.duplicateReclaimableBytes)
+        assertEquals(listOf(3L, 1L), result.duplicateRemovable.map { it.id })
+    }
+
+    @Test
+    fun videoDuplicatesIncludeDurationSeconds() {
+        val a = sampleItem(1, isVideo = true, sizeBytes = 9000L, durationMs = 5000L, dateAddedSec = 10L)
+        val b = sampleItem(2, isVideo = true, sizeBytes = 9000L, durationMs = 5100L, dateAddedSec = 20L) // 同秒
+        val c = sampleItem(3, isVideo = true, sizeBytes = 9000L, durationMs = 9000L, dateAddedSec = 30L)
+        val result = CleanupAdvisor.analyze(listOf(a, b, c))
+        assertEquals(1, result.duplicateGroups.size)
+        assertEquals(listOf(2L, 1L), result.duplicateGroups.first().items.map { it.id })
+    }
+
+    @Test
+    fun screenshotsAndEmptyInput() {
+        val shot = sampleItem(1, bucketName = "Screenshots", sizeBytes = 1000L)
+        val normal = sampleItem(2, bucketName = "Camera", sizeBytes = 2000L)
+        val result = CleanupAdvisor.analyze(listOf(shot, normal))
+        assertEquals(listOf(1L), result.screenshots.map { it.id })
+        assertEquals(1000L, result.screenshotBytes)
+        assertEquals(CleanupSuggestions(), CleanupAdvisor.analyze(emptyList()))
+    }
+}

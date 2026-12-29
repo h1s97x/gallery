@@ -1,5 +1,6 @@
 package com.zenkit.gallery.ui
 
+import android.media.MediaPlayer
 import android.net.Uri
 import android.widget.VideoView
 import androidx.activity.compose.BackHandler
@@ -94,6 +95,7 @@ import androidx.compose.ui.util.lerp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.zenkit.gallery.domain.MediaFormatter
 import com.zenkit.gallery.domain.MediaItem
+import com.zenkit.gallery.domain.PlaybackSpeed
 import com.zenkit.gallery.ui.components.GalleryIcons
 import com.zenkit.gallery.ui.components.InfoRow
 import com.zenkit.gallery.ui.components.LocalImageLoader
@@ -591,6 +593,10 @@ private fun VideoPage(
     var positionMs by remember(item.id) { mutableLongStateOf(0L) }
     var failed by remember(item.id) { mutableStateOf(false) }
     var videoView by remember(item.id) { mutableStateOf<VideoView?>(null) }
+    var mediaPlayer by remember(item.id) { mutableStateOf<MediaPlayer?>(null) }
+    var speed by remember(item.id) { mutableStateOf(PlaybackSpeed.DEFAULT) }
+    var muted by remember(item.id) { mutableStateOf(false) }
+    var looping by remember(item.id) { mutableStateOf(false) }
     val activeState = rememberUpdatedState(active)
 
     DisposableEffect(item.id) {
@@ -609,6 +615,7 @@ private fun VideoPage(
             val view = videoView ?: return@LaunchedEffect
             val atEnd = durationMs > 0L && positionMs >= durationMs - 150L
             if (prepared && !failed && !playing && !view.isPlaying && !atEnd) {
+                mediaPlayer?.applySpeed(speed)
                 view.start()
                 playing = true
             }
@@ -662,17 +669,29 @@ private fun VideoPage(
                 factory = { context ->
                     VideoView(context).apply {
                         setOnPreparedListener { mp ->
+                            mediaPlayer = mp
                             prepared = true
                             durationMs = mp.duration.toLong().coerceAtLeast(0L)
                             mp.isLooping = false
+                            val volume = if (muted) 0f else 1f
+                            mp.setVolume(volume, volume)
                             if (activeState.value) {
+                                mp.applySpeed(speed)
                                 start()
                                 playing = true
                             }
                         }
                         setOnCompletionListener {
-                            playing = false
-                            positionMs = durationMs
+                            if (looping && activeState.value) {
+                                seekTo(0)
+                                positionMs = 0L
+                                mediaPlayer?.applySpeed(speed)
+                                start()
+                                playing = true
+                            } else {
+                                playing = false
+                                positionMs = durationMs
+                            }
                         }
                         setOnErrorListener { _, _, _ ->
                             failed = true
@@ -732,6 +751,7 @@ private fun VideoPage(
                                         view.seekTo(0)
                                         positionMs = 0L
                                     }
+                                    mediaPlayer?.applySpeed(speed)
                                     view.start()
                                     playing = true
                                     onToggleControls()
@@ -759,9 +779,30 @@ private fun VideoPage(
                 VideoProgressBar(
                     positionMs = positionMs,
                     durationMs = durationMs,
+                    speed = speed,
+                    muted = muted,
+                    looping = looping,
                     onSeek = { ms ->
                         positionMs = ms
                         videoView?.seekTo(ms.toInt())
+                    },
+                    onSpeedChange = {
+                        haptics.tick()
+                        val next = speed.next()
+                        speed = next
+                        if (prepared && playing) mediaPlayer?.applySpeed(next)
+                    },
+                    onToggleMute = {
+                        haptics.tick()
+                        muted = !muted
+                        if (prepared) {
+                            val volume = if (muted) 0f else 1f
+                            mediaPlayer?.setVolume(volume, volume)
+                        }
+                    },
+                    onToggleLoop = {
+                        haptics.tick()
+                        looping = !looping
                     },
                 )
             }
@@ -769,11 +810,57 @@ private fun VideoPage(
     }
 }
 
+/** 设置倍速；个别设备或视频不支持时静默忽略，不影响正常播放。 */
+private fun MediaPlayer.applySpeed(speed: PlaybackSpeed) {
+    runCatching<Unit> {
+        setPlaybackParams(playbackParams.setSpeed(speed.multiplier))
+    }
+}
+
+/** 视频底部控制条上方的选项按钮（静音 / 循环）：激活时强调色底。 */
+@Composable
+private fun VideoOptionButton(
+    icon: ImageVector,
+    description: String,
+    active: Boolean,
+    onClick: () -> Unit,
+) {
+    val palette = LocalGalleryPalette.current
+    val interactionSource = remember { MutableInteractionSource() }
+    Box(
+        modifier = Modifier
+            .size(36.dp)
+            .pressBounce(interactionSource, pressedScale = 0.9f)
+            .clip(CircleShape)
+            .background(if (active) palette.accent else Color(0x66000000))
+            .clickable(
+                interactionSource = interactionSource,
+                indication = ripple(color = Color.White.copy(alpha = 0.22f)),
+                role = Role.Button,
+                onClick = onClick,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = description,
+            modifier = Modifier.size(18.dp),
+            tint = if (active) palette.onAccent else Color.White,
+        )
+    }
+}
+
 @Composable
 private fun VideoProgressBar(
     positionMs: Long,
     durationMs: Long,
+    speed: PlaybackSpeed,
+    muted: Boolean,
+    looping: Boolean,
     onSeek: (Long) -> Unit,
+    onSpeedChange: () -> Unit,
+    onToggleMute: () -> Unit,
+    onToggleLoop: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val palette = LocalGalleryPalette.current
@@ -793,6 +880,40 @@ private fun VideoProgressBar(
             .padding(horizontal = 18.dp)
             .padding(top = 18.dp, bottom = 8.dp),
     ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                modifier = Modifier
+                    .clip(GalleryShapes.Pill)
+                    .background(Color(0x66000000))
+                    .clickable(role = Role.Button, onClick = onSpeedChange)
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = "倍速 ${speed.label}",
+                    color = Color.White,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                )
+            }
+            Spacer(Modifier.weight(1f))
+            VideoOptionButton(
+                icon = if (muted) GalleryIcons.VolumeOff else GalleryIcons.Volume,
+                description = if (muted) "取消静音" else "静音",
+                active = muted,
+                onClick = onToggleMute,
+            )
+            Spacer(Modifier.width(8.dp))
+            VideoOptionButton(
+                icon = GalleryIcons.Repeat,
+                description = if (looping) "关闭循环播放" else "循环播放",
+                active = looping,
+                onClick = onToggleLoop,
+            )
+        }
         Slider(
             value = value.coerceIn(0f, maxMs.toFloat()),
             onValueChange = {

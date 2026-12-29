@@ -184,6 +184,60 @@ object GalleryIcons {
         }
     }
 
+    /** 扬声器 + 声波：视频声音已开启。 */
+    val Volume: ImageVector by lazy {
+        strokeIcon("Volume") {
+            moveTo(4f, 9.5f)
+            lineTo(7.5f, 9.5f)
+            lineTo(11.5f, 6f)
+            lineTo(11.5f, 18f)
+            lineTo(7.5f, 14.5f)
+            lineTo(4f, 14.5f)
+            close()
+            moveTo(14.8f, 9.2f)
+            curveTo(15.9f, 10.4f, 15.9f, 13.6f, 14.8f, 14.8f)
+            moveTo(17.4f, 6.8f)
+            curveTo(19.6f, 9.6f, 19.6f, 14.4f, 17.4f, 17.2f)
+        }
+    }
+
+    /** 扬声器 + 叉：视频已静音。 */
+    val VolumeOff: ImageVector by lazy {
+        strokeIcon("VolumeOff") {
+            moveTo(4f, 9.5f)
+            lineTo(7.5f, 9.5f)
+            lineTo(11.5f, 6f)
+            lineTo(11.5f, 18f)
+            lineTo(7.5f, 14.5f)
+            lineTo(4f, 14.5f)
+            close()
+            moveTo(15f, 9.5f)
+            lineTo(19.5f, 14.5f)
+            moveTo(19.5f, 9.5f)
+            lineTo(15f, 14.5f)
+        }
+    }
+
+    /** 双向循环箭头：视频循环播放。 */
+    val Repeat: ImageVector by lazy {
+        strokeIcon("Repeat") {
+            moveTo(4f, 12f)
+            lineTo(4f, 9.5f)
+            curveTo(4f, 7.6f, 5.6f, 6f, 7.5f, 6f)
+            lineTo(17f, 6f)
+            moveTo(14.5f, 3.5f)
+            lineTo(17f, 6f)
+            lineTo(14.5f, 8.5f)
+            moveTo(20f, 12f)
+            lineTo(20f, 14.5f)
+            curveTo(20f, 16.4f, 18.4f, 18f, 16.5f, 18f)
+            lineTo(7f, 18f)
+            moveTo(9.5f, 15.5f)
+            lineTo(7f, 18f)
+            lineTo(9.5f, 20.5f)
+        }
+    }
+
     /** 图片页签：圆角相框 + 山形 + 太阳。 */
     val PhotosTab: ImageVector by lazy {
         strokeIcon("PhotosTab") {

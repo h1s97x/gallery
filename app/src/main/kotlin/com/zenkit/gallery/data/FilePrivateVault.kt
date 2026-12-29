@@ -18,11 +18,7 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
-import java.security.SecureRandom
 import java.util.UUID
-import javax.crypto.Cipher
-import javax.crypto.spec.GCMParameterSpec
-import javax.crypto.spec.SecretKeySpec
 
 /**
  * 私密图集的本地实现：只在应用私有目录 filesDir/private_album/ 内读写，
@@ -56,8 +52,7 @@ class FilePrivateVault(
     }
 
     private fun generateKey(): ByteArray {
-        val bytes = ByteArray(KEY_BYTES)
-        SecureRandom().nextBytes(bytes)
+        val bytes = PrivateCrypto.randomKey()
         prefs.edit().putString(KEY_SECRET, Base64.encodeToString(bytes, Base64.NO_WRAP)).apply()
         return bytes
     }
@@ -200,23 +195,9 @@ class FilePrivateVault(
         runCatching { cacheDir.listFiles()?.forEach { it.delete() } }
     }
 
-    private fun encrypt(plain: ByteArray): ByteArray {
-        val iv = ByteArray(IV_BYTES)
-        SecureRandom().nextBytes(iv)
-        val cipher = Cipher.getInstance(TRANSFORMATION)
-        cipher.init(Cipher.ENCRYPT_MODE, SecretKeySpec(keyBytes, "AES"), GCMParameterSpec(TAG_BITS, iv))
-        val encrypted = cipher.doFinal(plain)
-        return iv + encrypted
-    }
+    private fun encrypt(plain: ByteArray): ByteArray = PrivateCrypto.encrypt(plain, keyBytes)
 
-    private fun decrypt(data: ByteArray): ByteArray {
-        if (data.size <= IV_BYTES) throw IllegalArgumentException("密文损坏")
-        val iv = data.copyOfRange(0, IV_BYTES)
-        val body = data.copyOfRange(IV_BYTES, data.size)
-        val cipher = Cipher.getInstance(TRANSFORMATION)
-        cipher.init(Cipher.DECRYPT_MODE, SecretKeySpec(keyBytes, "AES"), GCMParameterSpec(TAG_BITS, iv))
-        return cipher.doFinal(body)
-    }
+    private fun decrypt(data: ByteArray): ByteArray = PrivateCrypto.decrypt(data, keyBytes)
 
     private fun loadEntries(): List<StoredPrivate> {
         val raw = prefs.getString(KEY_ENTRIES, null) ?: return emptyList()
@@ -279,9 +260,7 @@ class FilePrivateVault(
         const val PREFS_NAME = "gallery_private_vault"
         const val KEY_ENTRIES = "entries"
         const val KEY_SECRET = "vault_key"
-        private const val KEY_BYTES = 32
-        private const val IV_BYTES = 12
-        private const val TAG_BITS = 128
-        private const val TRANSFORMATION = "AES/GCM/NoPadding"
+        private const val KEY_BYTES = PrivateCrypto.KEY_BYTES
+        private const val IV_BYTES = PrivateCrypto.IV_BYTES
     }
 }

@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_favorites"
+        android:shortcutId="favorites"
+        android:shortcutLongLabel="@string/shortcut_favorites_long"
+        android:shortcutShortLabel="@string/shortcut_favorites_short">
+        <intent
+            android:action="com.zenkit.gallery.action.SHOW_FAVORITES"
+            android:targetClass="com.zenkit.gallery.MainActivity"
+            android:targetPackage="com.zenkit.gallery" />
+    </shortcut>
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_videos"
+        android:shortcutId="videos"
+        android:shortcutLongLabel="@string/shortcut_videos_long"
+        android:shortcutShortLabel="@string/shortcut_videos_short">
+        <intent
+            android:action="com.zenkit.gallery.action.SHOW_VIDEOS"
+            android:targetClass="com.zenkit.gallery.MainActivity"
+            android:targetPackage="com.zenkit.gallery" />
+    </shortcut>
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_albums"
+        android:shortcutId="albums"
+        android:shortcutLongLabel="@string/shortcut_albums_long"
+        android:shortcutShortLabel="@string/shortcut_albums_short">
+        <intent
+            android:action="com.zenkit.gallery.action.SHOW_ALBUMS"
+            android:targetClass="com.zenkit.gallery.MainActivity"
+            android:targetPackage="com.zenkit.gallery" />
+    </shortcut>
+</shortcuts>

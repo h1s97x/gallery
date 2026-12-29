@@ -1,4 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">相册</string>
+
+    <!-- 桌面长按快捷方式 -->
+    <string name="shortcut_favorites_short">收藏</string>
+    <string name="shortcut_favorites_long">打开收藏</string>
+    <string name="shortcut_videos_short">视频</string>
+    <string name="shortcut_videos_long">只看视频</string>
+    <string name="shortcut_albums_short">相册</string>
+    <string name="shortcut_albums_long">浏览相册</string>
 </resources>

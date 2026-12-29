@@ -5,6 +5,7 @@ import com.zenkit.gallery.domain.AlbumSort
 import com.zenkit.gallery.domain.FavoritesCodec
 import com.zenkit.gallery.domain.GalleryPreferences
 import com.zenkit.gallery.domain.GridColumns
+import com.zenkit.gallery.domain.LauncherShortcut
 import com.zenkit.gallery.domain.MediaFilter
 import com.zenkit.gallery.domain.MediaItem
 import com.zenkit.gallery.domain.MediaPage
@@ -536,6 +537,49 @@ class GalleryViewModelTest {
         assertEquals(AlbumSort.NAME, vm.state.value.albumSort)
         vm.loadAlbums()
         assertEquals(listOf(1L, 2L), vm.state.value.albums.map { it.bucketId }, "Alpha 在 Beta 之前")
+    }
+
+    @Test
+    fun applyShortcutNavigatesAndClearsTransientUi() {
+        val repo = FakeRepository(
+            listOf(
+                sampleItem(1, isVideo = true),
+                sampleItem(2, isVideo = false),
+                sampleItem(3, isVideo = false),
+            ),
+        )
+        val vm = newViewModel(repo)
+        vm.refresh()
+        vm.openViewer(ViewerOrigin.PHOTOS, 1)
+        vm.startSelection(2)
+        assertTrue(vm.state.value.selection.active)
+
+        vm.applyShortcut(LauncherShortcut.ALBUMS)
+        val toAlbums = vm.state.value
+        assertEquals(GalleryTab.ALBUMS, toAlbums.tab)
+        assertNull(toAlbums.viewer)
+        assertFalse(toAlbums.selection.active)
+        assertTrue(toAlbums.albumsLoaded)
+
+        vm.applyShortcut(LauncherShortcut.VIDEOS)
+        val toVideos = vm.state.value
+        assertEquals(GalleryTab.PHOTOS, toVideos.tab)
+        assertEquals(MediaFilter.VIDEOS, toVideos.filter)
+        assertEquals(listOf(1L), toVideos.photos.items.map { it.id })
+
+        vm.applyShortcut(LauncherShortcut.FAVORITES)
+        assertEquals(MediaFilter.FAVORITES, vm.state.value.filter)
+        assertEquals(emptyList(), vm.state.value.photos.items.map { it.id })
+    }
+
+    @Test
+    fun launcherShortcutMapsOnlyKnownActions() {
+        LauncherShortcut.entries.forEach { shortcut ->
+            assertEquals(shortcut, LauncherShortcut.fromAction(shortcut.action))
+        }
+        assertNull(LauncherShortcut.fromAction("android.intent.action.MAIN"))
+        assertNull(LauncherShortcut.fromAction("com.zenkit.gallery.action.UNKNOWN"))
+        assertNull(LauncherShortcut.fromAction(null))
     }
 
     @Test

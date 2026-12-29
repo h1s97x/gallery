@@ -9,6 +9,7 @@ import com.zenkit.gallery.domain.AlbumSort
 import com.zenkit.gallery.domain.DeleteCapability
 import com.zenkit.gallery.domain.GalleryPreferences
 import com.zenkit.gallery.domain.GridColumns
+import com.zenkit.gallery.domain.LauncherShortcut
 import com.zenkit.gallery.domain.MediaFilter
 import com.zenkit.gallery.domain.MediaItem
 import com.zenkit.gallery.domain.MediaQuery
@@ -228,6 +229,32 @@ class GalleryViewModel(
         if (_state.value.albumSort == sort) return
         _state.update { it.copy(albumSort = sort, albums = AlbumGrouper.sort(it.albums, sort)) }
         preferences.saveAlbumSort(sort)
+    }
+
+    // ---------- 桌面快捷方式 ----------
+
+    /** 桌面长按快捷方式：关闭查看器 / 相册详情 / 多选，跳到对应筛选或页签。 */
+    fun applyShortcut(shortcut: LauncherShortcut) {
+        _state.update {
+            it.copy(
+                viewer = null,
+                albumOpen = null,
+                albumItems = PagedItems(),
+                albumLoading = false,
+                selection = it.selection.clear(),
+            )
+        }
+        when (shortcut) {
+            LauncherShortcut.FAVORITES -> {
+                _state.update { it.copy(tab = GalleryTab.PHOTOS) }
+                selectFilter(MediaFilter.FAVORITES)
+            }
+            LauncherShortcut.VIDEOS -> {
+                _state.update { it.copy(tab = GalleryTab.PHOTOS) }
+                selectFilter(MediaFilter.VIDEOS)
+            }
+            LauncherShortcut.ALBUMS -> selectTab(GalleryTab.ALBUMS)
+        }
     }
 
     // ---------- 多选 ----------

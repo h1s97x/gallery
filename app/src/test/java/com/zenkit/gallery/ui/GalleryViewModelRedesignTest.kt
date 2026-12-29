@@ -663,6 +663,80 @@ class GalleryViewModelRedesignTest {
     }
 
     @Test
+    fun privateRestoreSelectedHandlesEmptyAndUpdatesBatchMessage() = runTest {
+        val repo = FakeRepository((1L..4L).map { sampleItem(it) })
+        val vault = FakePrivateVault()
+        val vm = newViewModel(repo, vault = vault)
+        vm.refresh()
+        vm.addToPrivate(setOf(1L, 2L, 3L))
+        val entryIds = vm.state.value.privateEntries.map { it.id }.toSet()
+        assertEquals(setOf("p-1", "p-2", "p-3"), entryIds)
+
+        // 空选为空操作，不调用存储
+        vm.restoreSelectedPrivate()
+        assertTrue(vm.state.value.privateEntries.size == 3)
+        assertNull(vm.state.value.message)
+
+        // 切换选择与全选 / 取消全选
+        vm.togglePrivateSelection("p-1")
+        vm.togglePrivateSelection("p-2")
+        assertEquals(setOf("p-1", "p-2"), vm.state.value.privateSelectedIds)
+        vm.togglePrivateSelection("missing")
+        assertEquals(setOf("p-1", "p-2"), vm.state.value.privateSelectedIds)
+        vm.toggleSelectAllPrivate()
+        assertEquals(entryIds, vm.state.value.privateSelectedIds)
+        vm.toggleSelectAllPrivate()
+        assertTrue(vm.state.value.privateSelectedIds.isEmpty())
+
+        // 部分失败批量移出：成功项移除，失败项保留且取消选择，提示汇总
+        vm.togglePrivateSelection("p-1")
+        vm.togglePrivateSelection("p-2")
+        vault.restoreResult = setOf("p-1")
+        vm.restoreSelectedPrivate()
+        val partial = vm.state.value
+        assertEquals(setOf("p-2", "p-3"), partial.privateEntries.map { it.id }.toSet())
+        assertEquals(setOf(2L, 3L), partial.privateSourceIds)
+        assertTrue(partial.privateSelectedIds.isEmpty())
+        assertEquals("已移出 1 项到系统相册，1 项失败", partial.message)
+        vm.consumeMessage()
+
+        // 全部成功批量移出
+        vault.restoreResult = null
+        vm.togglePrivateSelection("p-2")
+        vm.togglePrivateSelection("p-3")
+        vm.restoreSelectedPrivate()
+        val done = vm.state.value
+        assertTrue(done.privateEntries.isEmpty())
+        assertTrue(done.privateSourceIds.isEmpty())
+        assertEquals("已移出 2 项到系统相册", done.message)
+        assertEquals(4, done.totalCount)
+    }
+
+    @Test
+    fun privateSelectionClearedOnCloseRemoveAndPrunedOnReload() = runTest {
+        val repo = FakeRepository((1L..3L).map { sampleItem(it) })
+        val vault = FakePrivateVault()
+        val vm = newViewModel(repo, vault = vault)
+        vm.refresh()
+        vm.addToPrivate(setOf(1L, 2L))
+        vm.togglePrivateSelection("p-1")
+        vm.togglePrivateSelection("p-2")
+
+        // 永久删除其中一个条目后，选择集中剔除该条目
+        vm.removePrivateEntries(setOf("p-1"))
+        assertEquals(setOf("p-2"), vm.state.value.privateSelectedIds)
+        vm.closeExtra()
+        assertTrue(vm.state.value.privateSelectedIds.isEmpty())
+
+        // 重新加载后不存在的条目从选择集剔除
+        vm.togglePrivateSelection("p-2")
+        vm.openExtra(ExtraScreen.PRIVATE)
+        assertEquals(setOf("p-2"), vm.state.value.privateSelectedIds)
+        vm.clearPrivateSelection()
+        assertTrue(vm.state.value.privateSelectedIds.isEmpty())
+    }
+
+    @Test
     fun privateRemoveUnknownEntryDoesNotCrash() = runTest {
         val repo = FakeRepository((1L..2L).map { sampleItem(it) })
         val vault = FakePrivateVault()

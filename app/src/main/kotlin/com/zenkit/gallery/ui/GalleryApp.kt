@@ -304,6 +304,10 @@ private fun GalleryContent(viewModel: GalleryViewModel, imageLoader: MediaImageL
                                     onConfirmAdd = { confirmPrivateAdd() },
                                     onRemove = viewModel::removePrivateEntries,
                                     onRestore = viewModel::restorePrivateEntries,
+                                    onToggleEntrySelect = viewModel::togglePrivateSelection,
+                                    onToggleSelectAll = viewModel::toggleSelectAllPrivate,
+                                    onClearEntrySelection = viewModel::clearPrivateSelection,
+                                    onRestoreSelected = viewModel::restoreSelectedPrivate,
                                     onReadBytes = viewModel::readPrivateBytes,
                                     onExportPlayback = viewModel::exportPrivateForPlayback,
                                 )

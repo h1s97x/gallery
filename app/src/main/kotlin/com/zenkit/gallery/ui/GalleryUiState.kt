@@ -80,6 +80,8 @@ data class GalleryUiState(
     val privateLoaded: Boolean = false,
     val privateLoading: Boolean = false,
     val privatePicking: Boolean = false,
+    /** 私密图集正常模式下多选中的条目 id。 */
+    val privateSelectedIds: Set<String> = emptySet(),
     /** 已移入私密图集的原始媒体 id，在应用内从时间线与各图集中隐藏。 */
     val privateSourceIds: Set<Long> = emptySet(),
 ) {

@@ -3,10 +3,12 @@ package com.zenkit.gallery.ui
 import android.graphics.BitmapFactory
 import android.widget.VideoView
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -67,6 +69,7 @@ import com.zenkit.gallery.ui.components.GalleryIcons
 import com.zenkit.gallery.ui.components.LoadingBlock
 import com.zenkit.gallery.ui.components.MediaGrid
 import com.zenkit.gallery.ui.components.RoundIconButton
+import com.zenkit.gallery.ui.components.SelectionMark
 import com.zenkit.gallery.ui.components.VideoBadge
 import com.zenkit.gallery.ui.components.pressBounce
 import com.zenkit.gallery.ui.components.rememberHaptics
@@ -95,6 +98,10 @@ fun PrivateAlbumScreen(
     onConfirmAdd: () -> Unit,
     onRemove: (Set<String>) -> Unit,
     onRestore: (Set<String>) -> Unit,
+    onToggleEntrySelect: (String) -> Unit,
+    onToggleSelectAll: () -> Unit,
+    onClearEntrySelection: () -> Unit,
+    onRestoreSelected: () -> Unit,
     onReadBytes: suspend (PrivateEntry) -> ByteArray?,
     onExportPlayback: suspend (PrivateEntry) -> File?,
     modifier: Modifier = Modifier,
@@ -102,12 +109,19 @@ fun PrivateAlbumScreen(
     val palette = LocalGalleryPalette.current
     var viewing by remember { mutableStateOf<PrivateEntry?>(null) }
     var pendingRemove by remember { mutableStateOf<PrivateEntry?>(null) }
-    var pendingRestore by remember { mutableStateOf<PrivateEntry?>(null) }
+    var pendingRestore by remember { mutableStateOf<List<PrivateEntry>>(emptyList()) }
+    var selecting by remember { mutableStateOf(false) }
+    val selectedEntries = state.privateEntries.filter { it.id in state.privateSelectedIds }
+    fun exitSelection() {
+        selecting = false
+        onClearEntrySelection()
+    }
     BackHandler {
         when {
             pendingRemove != null -> pendingRemove = null
-            pendingRestore != null -> pendingRestore = null
+            pendingRestore.isNotEmpty() -> pendingRestore = emptyList()
             viewing != null -> viewing = null
+            selecting -> exitSelection()
             state.privatePicking -> onCancelPick()
             else -> onClose()
         }
@@ -125,8 +139,24 @@ fun PrivateAlbumScreen(
         } else {
             PrivateAlbumContent(
                 state = state,
+                selecting = selecting,
+                selectedEntries = selectedEntries,
                 onClose = onClose,
-                onStartPick = onStartPick,
+                onStartPick = {
+                    selecting = false
+                    onClearEntrySelection()
+                    onStartPick()
+                },
+                onEnterSelect = { selecting = true },
+                onExitSelect = { exitSelection() },
+                onToggleEntrySelect = onToggleEntrySelect,
+                onToggleSelectAll = onToggleSelectAll,
+                onRestoreSelected = {
+                    if (selectedEntries.isNotEmpty()) {
+                        onRestoreSelected()
+                        exitSelection()
+                    }
+                },
                 onOpen = { viewing = it },
                 onReadBytes = onReadBytes,
             )
@@ -139,22 +169,28 @@ fun PrivateAlbumScreen(
                 onExportPlayback = onExportPlayback,
                 onClose = { viewing = null },
                 onRemove = { pendingRemove = shown },
-                onRestore = { pendingRestore = shown },
+                onRestore = { pendingRestore = listOf(shown) },
             )
         }
     }
-    pendingRestore?.let { entry ->
+    if (pendingRestore.isNotEmpty()) {
+        val entries = pendingRestore
+        val batch = entries.size > 1
         ConfirmDialog(
-            title = "移出到系统相册",
-            text = "「${entry.displayName.ifBlank { "未命名" }}」将解密写回系统相册的 GalleryRestore 目录，并从私密图集中移除加密副本。",
+            title = if (batch) "批量移出到系统相册" else "移出到系统相册",
+            text = if (batch) {
+                "将 ${entries.size} 项解密写回系统相册的 GalleryRestore 目录，并从私密图集中移除加密副本；重名文件会自动加序号。"
+            } else {
+                "「${entries.first().displayName.ifBlank { "未命名" }}」将解密写回系统相册的 GalleryRestore 目录，并从私密图集中移除加密副本。"
+            },
             confirmLabel = "移出",
             danger = false,
             onConfirm = {
-                onRestore(setOf(entry.id))
-                pendingRestore = null
-                viewing = null
+                onRestore(entries.map { it.id }.toSet())
+                pendingRestore = emptyList()
+                if (batch) exitSelection() else viewing = null
             },
-            onDismiss = { pendingRestore = null },
+            onDismiss = { pendingRestore = emptyList() },
         )
     }
     pendingRemove?.let { entry ->
@@ -176,31 +212,71 @@ fun PrivateAlbumScreen(
 @Composable
 private fun PrivateAlbumContent(
     state: GalleryUiState,
+    selecting: Boolean,
+    selectedEntries: List<PrivateEntry>,
     onClose: () -> Unit,
     onStartPick: () -> Unit,
+    onEnterSelect: () -> Unit,
+    onExitSelect: () -> Unit,
+    onToggleEntrySelect: (String) -> Unit,
+    onToggleSelectAll: () -> Unit,
+    onRestoreSelected: () -> Unit,
     onOpen: (PrivateEntry) -> Unit,
     onReadBytes: suspend (PrivateEntry) -> ByteArray?,
 ) {
     val palette = LocalGalleryPalette.current
     val loadingFirst = !state.privateLoaded && state.privateLoading
-    val subtitle = if (state.privateEntries.isEmpty()) {
-        "加密保存在应用私有目录"
-    } else {
-        "${state.privateEntries.size} 项 · 加密保存在应用私有目录"
+    val selectedIds = state.privateSelectedIds
+    val allSelected = state.privateEntries.isNotEmpty() &&
+        state.privateEntries.all { it.id in selectedIds }
+    val subtitle = when {
+        selecting -> "已选 ${selectedEntries.size} 项"
+        state.privateEntries.isEmpty() -> "加密保存在应用私有目录"
+        else -> "${state.privateEntries.size} 项 · 加密保存在应用私有目录"
     }
     Column(modifier = Modifier.fillMaxSize()) {
         ExtraTopBar(
-            title = "私密图集",
+            title = if (selecting) "选择私密文件" else "私密图集",
             subtitle = subtitle,
-            onBack = onClose,
+            onBack = if (selecting) onExitSelect else onClose,
             action = {
-                PillButton(
-                    text = "添加",
-                    onClick = onStartPick,
-                    container = palette.accent,
-                    content = palette.onAccent,
-                    icon = GalleryIcons.Lock,
-                )
+                if (selecting) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        PillButton(
+                            text = if (allSelected) "取消全选" else "全选",
+                            onClick = onToggleSelectAll,
+                            container = palette.accentSoft,
+                            content = palette.onAccentSoft,
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        PillButton(
+                            text = "移出 ${selectedEntries.size}",
+                            onClick = onRestoreSelected,
+                            container = palette.accent,
+                            content = palette.onAccent,
+                            enabled = selectedEntries.isNotEmpty(),
+                        )
+                    }
+                } else {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (state.privateEntries.isNotEmpty()) {
+                            PillButton(
+                                text = "选择",
+                                onClick = onEnterSelect,
+                                container = palette.accentSoft,
+                                content = palette.onAccentSoft,
+                            )
+                            Spacer(Modifier.width(8.dp))
+                        }
+                        PillButton(
+                            text = "添加",
+                            onClick = onStartPick,
+                            container = palette.accent,
+                            content = palette.onAccent,
+                            icon = GalleryIcons.Lock,
+                        )
+                    }
+                }
             },
         )
         Spacer(Modifier.height(8.dp))
@@ -221,10 +297,23 @@ private fun PrivateAlbumContent(
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     items(state.privateEntries, key = { it.id }) { entry ->
+                        val selected = entry.id in selectedIds
                         PrivateTile(
                             entry = entry,
+                            selected = selected,
+                            selecting = selecting,
                             onReadBytes = onReadBytes,
-                            onClick = { onOpen(entry) },
+                            onClick = {
+                                if (selecting) {
+                                    onToggleEntrySelect(entry.id)
+                                } else {
+                                    onOpen(entry)
+                                }
+                            },
+                            onLongClick = {
+                                if (!selecting) onEnterSelect()
+                                if (!selected) onToggleEntrySelect(entry.id)
+                            },
                         )
                     }
                 }
@@ -233,11 +322,15 @@ private fun PrivateAlbumContent(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun PrivateTile(
     entry: PrivateEntry,
+    selected: Boolean,
+    selecting: Boolean,
     onReadBytes: suspend (PrivateEntry) -> ByteArray?,
     onClick: () -> Unit,
+    onLongClick: () -> Unit,
 ) {
     val palette = LocalGalleryPalette.current
     val haptics = rememberHaptics()
@@ -257,15 +350,29 @@ private fun PrivateTile(
             .aspectRatio(1f)
             .clip(RoundedCornerShape(10.dp))
             .background(palette.thumbPlaceholder)
-            .clickable(
+            .then(
+                if (selected) Modifier.border(2.dp, palette.accent, RoundedCornerShape(10.dp))
+                else Modifier,
+            )
+            .combinedClickable(
                 role = Role.Button,
                 onClick = {
                     hapticState.tick()
                     onClick()
                 },
+                onLongClick = {
+                    hapticState.longPress()
+                    onLongClick()
+                },
             )
             .semantics {
-                contentDescription = "私密${if (entry.isVideo) "视频" else "图片"} ${entry.displayName}"
+                contentDescription = buildString {
+                    append("私密")
+                    append(if (entry.isVideo) "视频" else "图片")
+                    append(' ')
+                    append(entry.displayName)
+                    if (selecting) append(if (selected) "，已选中" else "，未选中")
+                }
             },
         contentAlignment = Alignment.Center,
     ) {
@@ -289,6 +396,15 @@ private fun PrivateTile(
             VideoBadge(
                 durationMs = entry.durationMs,
                 modifier = Modifier.align(Alignment.BottomEnd).padding(5.dp),
+            )
+        }
+        if (selecting) {
+            if (selected) {
+                Box(modifier = Modifier.fillMaxSize().background(palette.accent.copy(alpha = 0.16f)))
+            }
+            SelectionMark(
+                selected = selected,
+                modifier = Modifier.align(Alignment.TopEnd).padding(5.dp),
             )
         }
     }

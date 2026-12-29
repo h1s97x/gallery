@@ -371,7 +371,14 @@ class GalleryViewModel(
 
     fun closeExtra() {
         privateVault?.clearCache()
-        _state.update { it.copy(extraScreen = null, privatePicking = false, selection = it.selection.clear()) }
+        _state.update {
+            it.copy(
+                extraScreen = null,
+                privatePicking = false,
+                privateSelectedIds = emptySet(),
+                selection = it.selection.clear(),
+            )
+        }
     }
 
     // ----- 最近删除 -----
@@ -524,6 +531,7 @@ class GalleryViewModel(
                             privateEntries = entries,
                             privateLoaded = true,
                             privateLoading = false,
+                            privateSelectedIds = s.privateSelectedIds intersect entries.map { e -> e.id }.toSet(),
                         ),
                         entries.map { e -> e.sourceId }.toSet(),
                     )
@@ -575,12 +583,46 @@ class GalleryViewModel(
             val entries = runCatching { vault.list() }.getOrNull() ?: _state.value.privateEntries.filterNot { it.id in entryIds }
             _state.update { s ->
                 derivePrivateVisibility(
-                    s.copy(privateEntries = entries),
+                    s.copy(
+                        privateEntries = entries,
+                        privateSelectedIds = s.privateSelectedIds - entryIds,
+                    ),
                     entries.map { e -> e.sourceId }.toSet(),
                 )
             }
             if (_state.value.locationsLoaded) loadLocations()
         }
+    }
+
+    // 私密图集多选与批量移出
+
+    /** 切换某个私密条目的选中状态；未知或已不存在的条目忽略。 */
+    fun togglePrivateSelection(entryId: String) {
+        _state.update { s ->
+            if (s.privateEntries.none { it.id == entryId }) return@update s
+            val next = if (entryId in s.privateSelectedIds) s.privateSelectedIds - entryId else s.privateSelectedIds + entryId
+            s.copy(privateSelectedIds = next)
+        }
+    }
+
+    /** 全选 / 取消全选私密条目。 */
+    fun toggleSelectAllPrivate() {
+        _state.update { s ->
+            val ids = s.privateEntries.map { it.id }.toSet()
+            val next = if (ids.isNotEmpty() && s.privateSelectedIds.containsAll(ids)) emptySet() else ids
+            s.copy(privateSelectedIds = next)
+        }
+    }
+
+    fun clearPrivateSelection() {
+        _state.update { if (it.privateSelectedIds.isEmpty()) it else it.copy(privateSelectedIds = emptySet()) }
+    }
+
+    /** 批量移出当前选中的私密条目；空选为空操作。 */
+    fun restoreSelectedPrivate() {
+        val selected = _state.value.privateSelectedIds
+        if (selected.isEmpty()) return
+        restorePrivateEntries(selected)
     }
 
     /**
@@ -602,7 +644,11 @@ class GalleryViewModel(
             }
             _state.update { s ->
                 derivePrivateVisibility(
-                    s.copy(privateEntries = entries, message = message),
+                    s.copy(
+                        privateEntries = entries,
+                        privateSelectedIds = s.privateSelectedIds - entryIds,
+                        message = message,
+                    ),
                     entries.map { e -> e.sourceId }.toSet(),
                 )
             }
@@ -629,6 +675,7 @@ class GalleryViewModel(
                 albumLoading = false,
                 extraScreen = null,
                 privatePicking = false,
+                privateSelectedIds = emptySet(),
                 selection = it.selection.clear(),
             )
         }

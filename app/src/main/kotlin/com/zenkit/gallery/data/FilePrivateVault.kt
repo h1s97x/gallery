@@ -10,6 +10,7 @@ import android.util.Base64
 import com.zenkit.gallery.domain.MediaItem
 import com.zenkit.gallery.domain.PrivateEntry
 import com.zenkit.gallery.domain.PrivateVault
+import com.zenkit.gallery.domain.RestoreNaming
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
@@ -120,9 +121,12 @@ class FilePrivateVault(
             mutex.withLock {
                 val entries = loadEntries()
                 val restored = LinkedHashSet<String>()
+                val takenImages = existingDisplayNames(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, isVideo = false)
+                val takenVideos = existingDisplayNames(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, isVideo = true)
                 for (stored in entries) {
                     if (stored.entry.id !in entryIds) continue
-                    val ok = runCatching { restoreToMediaStore(stored) }.getOrDefault(false)
+                    val taken = if (stored.entry.isVideo) takenVideos else takenImages
+                    val ok = runCatching { restoreToMediaStore(stored, taken) }.getOrDefault(false)
                     if (ok) restored += stored.entry.id
                 }
                 if (restored.isNotEmpty()) {
@@ -137,7 +141,27 @@ class FilePrivateVault(
         }
     }
 
-    private fun restoreToMediaStore(stored: StoredPrivate): Boolean {
+    private fun existingDisplayNames(collection: Uri, isVideo: Boolean): MutableSet<String> {
+        val names = HashSet<String>()
+        if (sdkInt < 29) return names
+        runCatching {
+            val path = if (isVideo) "Movies/GalleryRestore%" else "Pictures/GalleryRestore%"
+            resolver.query(
+                collection,
+                arrayOf(MediaStore.MediaColumns.DISPLAY_NAME),
+                "${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ?",
+                arrayOf(path),
+                null,
+            )?.use { cursor ->
+                while (cursor.moveToNext()) {
+                    cursor.getString(0)?.let { names += it }
+                }
+            }
+        }
+        return names
+    }
+
+    private fun restoreToMediaStore(stored: StoredPrivate, taken: MutableSet<String>): Boolean {
         val entry = stored.entry
         val source = File(dir, stored.fileName)
         if (!source.exists() || source.length() <= IV_BYTES) return false
@@ -147,7 +171,7 @@ class FilePrivateVault(
         } else {
             MediaStore.Images.Media.EXTERNAL_CONTENT_URI
         }
-        val name = entry.displayName.ifBlank { "restored_${entry.id}" }
+        val name = RestoreNaming.uniqueName(entry.displayName, "restored_${entry.id}", taken)
         val mime = entry.mimeType.ifBlank { if (entry.isVideo) "video/mp4" else "image/jpeg" }
         val values = ContentValues().apply {
             put(MediaStore.MediaColumns.DISPLAY_NAME, name)
@@ -167,6 +191,7 @@ class FilePrivateVault(
                 val done = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }
                 resolver.update(uri, done, null, null)
             }
+            taken += name
             true
         } catch (t: Throwable) {
             runCatching { resolver.delete(uri, null, null) }

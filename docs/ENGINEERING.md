@@ -22,7 +22,7 @@
 
 ## 本地基线（2026-12-30）
 
-- `:app:testDebugUnitTest`：26 个测试类、166 项单元测试全部通过（0 失败 / 0 错误 / 0 跳过）。
+- `:app:testDebugUnitTest`：26 个测试类、169 项单元测试全部通过（0 失败 / 0 错误 / 0 跳过）。
 - `:app:assembleDebug`：构建成功，产物 `app/build/outputs/apk/debug/app-debug.apk`（11,102,216 字节）。
 - `:app:ktlintCheck`：主源码、单测源码与 Kotlin 脚本均通过，0 项告警。
 - 本地命令：`./gradlew :app:testDebugUnitTest :app:assembleDebug :app:ktlintCheck`（未运行 `gradlew --stop`）。
@@ -37,17 +37,18 @@
   ```
 
   报告位置：`app/build/reports/kover/htmlDebug/index.html`、`app/build/reports/kover/reportDebug.xml`。报告任务会自动触发该构建变体的单元测试。
-- 基线（2026-12-30，`:app` debug 变体，166 项 JVM 单元测试）：
+- 基线（2026-12-30，`:app` debug 变体，169 项 JVM 单元测试）：
 
   | 指标 | 已覆盖 / 总数 | 覆盖率 |
   | --- | --- | --- |
-  | 行（LINE） | 1089 / 6442 | 16.90% |
-  | 指令（INSTRUCTION） | 11226 / 68914 | 16.29% |
-  | 分支（BRANCH） | 556 / 3261 | 17.05% |
-  | 方法（METHOD） | 221 / 838 | 26.37% |
-  | 类（CLASS） | 74 / 188 | 39.36% |
+  | 行（LINE） | 1107 / 6442 | 17.18% |
+  | 指令（INSTRUCTION） | 11502 / 68914 | 16.69% |
+  | 分支（BRANCH） | 583 / 3261 | 17.88% |
+  | 方法（METHOD） | 222 / 838 | 26.49% |
+  | 类（CLASS） | 75 / 188 | 39.89% |
 
 - 说明：当前只统计本地 JVM 单元测试（不含 `androidTest` / 真机插桩测试），统计范围包含 Compose UI、Room 生成代码与 `BuildConfig` 等；本基线用于后续趋势对比，暂未配置 `koverVerify` 门禁阈值。
+- 2026-12-30 补充一轮纯 JVM 边界单测（`GalleryViewModel` 清理建议/地点/相册加载失败、相册打开与翻页失败重试、最近删除与私密图集存储异常回退及部分恢复提示、删除确认后的清理建议/地点图集/相册查看器/最近删除联动、`itemsFor` 伴生方法），行覆盖率由 16.90% 提升至 17.18%。剩余未覆盖行几乎全部位于 Compose 界面、依赖 `Context`/`ContentResolver`/`SharedPreferences`/`ExifInterface` 的数据层实现与主题图标，以及 ViewModel 中需异步交错才能触发的过期态分支，纯 JVM 单测无法触达；如需继续提升需引入 Robolectric 或仪器化测试。
 
 ## 静态检查（ktlint）
 

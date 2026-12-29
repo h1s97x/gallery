@@ -15,12 +15,12 @@ The format is based on Keep a Changelog.
 - 筛选胶囊：全部 / 图片 / 视频 / 收藏。
 - 相册：按 bucket 聚合的双列相册卡片（中文目录名、封面、数量），相册详情独立分页。
 - 全屏查看器：左右滑动切换、双指缩放平移、双击放大 / 还原（2.5x，上限 5x）、单击切换控制栏、底部弹层信息页（文件名、类型、尺寸、时长、大小、时间、相册、路径）。
-- 视频播放：`VideoView` 基础播放 / 暂停、进度条拖动与时间显示，切页自动暂停释放。
+- 视频播放：`VideoView` 基础播放 / 暂停、进度条拖动与时间显示，切页自动暂停释放（已扩展倍速 / 静音 / 循环，见 Added）。
 - 收藏：查看器红心切换，本地 SharedPreferences 持久化；「收藏」筛选下取消收藏立刻移出列表并顺延查看器。
 - 多选与删除：长按进入多选、计数、全选 / 取消全选；删除走 `MediaStore.createDeleteRequest` 系统确认（Android 11+），旧系统提示到系统相册删除。
 - 权限：Android 13+ 图片 / 视频权限、Android 14+ 部分访问、旧版存储权限；引导页、拒绝后前往系统设置、返回前台自动复查。
 - 界面主题：基于 `ZenKitTheme` 的 `GalleryTheme`（调色板、圆角、字体），深色 / 浅色跟随系统，全简体中文界面。
-- 单元测试 69 个（11 个 domain 测试类 + `GalleryViewModelTest`），全部通过。
+- 单元测试 90 个（14 个 domain 测试类 + `GalleryViewModelTest`），全部通过。
 - 中文文档：`README.md`、`docs/EXECUTION_PLAN.md`、`CHANGELOG.md`。
 - 视觉升级：`GalleryPalette` 补充 tonal 层次（`surfaceAlt` / `surfaceHigh` / `accentSoft` / `onAccentSoft` / `dangerSoft` / 缩略图占位与高光 / 发丝线），并映射到 Material 3 `ColorScheme`；`GalleryShapes` 统一圆角（胶囊、10dp 磁贴、20dp 相册封面、22dp 卡片、28dp 底部弹层）；重排字体层级（30sp 大标题、20sp 页标题、16sp 标题、15 / 13 / 12sp 正文、14 / 12 / 11sp 标签）。
 - 动效令牌 `GalleryMotion`（160 / 260 / 380ms、标准与强调缓动曲线、按压 / 弹跳 / 回弹弹簧）与触感 `GalleryHaptics`（轻点 `CLOCK_TICK`、长按 `LONG_PRESS`、确认 `CONFIRM`）。
@@ -29,6 +29,12 @@ The format is based on Keep a Changelog.
 - 冷启动窗口底色：新增 `values/colors.xml` / `values-night/colors.xml` 的 `gallery_window_background`（浅色 `#E3E4E6` / 深色 `#1E1E20`），`Theme.ZenKitGallery` 设置 `android:windowBackground`，与时间线深浅底色一致，避免冷启动白闪；用法与套件内 calculator / clock 一致。
 - 部分访问识别与管理入口：`PermissionPolicy` 新增 `AccessLevel`（NONE / PARTIAL / FULL）、`accessLevel()`、`hasPartialAccess()`；Android 14+ 仅授予所选照片时，照片页与相册页顶部显示「仅可访问所选照片 · 管理」提示条（`PartialAccessBanner`），点按重新唤起系统权限 / 照片选择器；权限级别变化（全部 ↔ 部分）返回前台时自动重载列表。
 - 收藏筛选解除 800 项上限：新增 `FavoritesPaging` 内存分页器，`MediaStoreSource`「收藏」筛选不再把收藏 id 拼进 SQL `IN` 子句，改为读取候选媒体后在内存中过滤分页，任意数量收藏均可完整显示。
+- 拍摄时间优先：`MediaItem` 新增 `dateTakenMs` / `timelineSec`，MediaStore 查询投影增加 `DATE_TAKEN`；时间线日期分组与倒序排列优先使用拍摄时间，缺失（为 0）时回退添加时间；查看器顶栏日期与信息页「拍摄时间」改用该口径。
+- 相册排序：相册页标题栏新增排序按钮，支持「最近更新 / 项目最多 / 名称（中文拼音序）」，当前项带对勾；选择通过 `album_sort` 持久化，切换时原地重排不重新扫描；封面与最近时间按拍摄时间取值。
+- 无障碍语义：媒体磁贴内容描述含类型、文件名与「已收藏」，多选模式设置 `selected` 与「已选中 / 未选中」状态描述；筛选胶囊与底栏页签设置 `selected`；日期分组头标记为标题（`heading()`），信息行合并子节点；多选计数声明礼貌型 `liveRegion`；相册卡片补充名称与数量描述。
+- 桌面长按快捷方式：新增「收藏 / 视频 / 相册」三个静态快捷方式（`res/xml/shortcuts.xml` 与配套矢量图标）；`MainActivity` 改为 `singleTop` 并在 `onCreate` / `onNewIntent` 处理，`LauncherShortcut` 映射 action，`GalleryViewModel.applyShortcut` 关闭查看器 / 相册详情 / 多选后跳到对应筛选或页签。
+- 平板与折叠屏自适应列数：新增 `AdaptiveLayout`，宽度 ≥600dp 时照片网格至少 4 列、相册卡片 3 列，≥840dp 时照片网格至少 5 列、相册卡片 4 列，仍尊重用户在网格密度中的更高列数选择。
+- 视频播放选项：支持 0.5× / 1.0× / 1.5× / 2.0× 倍速循环切换、静音开关与循环播放开关（`PlaybackSpeed` + `GalleryIcons.Volume` / `VolumeOff` / `Repeat`），通过 `MediaPlayer.setPlaybackParams` / `setVolume` 实现；播完开启循环时自动从头播放，切走页面不循环。
 
 ### Changed
 
@@ -45,6 +51,7 @@ The format is based on Keep a Changelog.
 - 权限引导页与空状态：权限页改为暖色径向光晕 + 橙色渐变应用图标 + 胶囊主按钮（带橙色投影）+ 隐私说明胶囊；空状态改为双层强调色圆环 + 图标 + 标题 + 说明并带弹入动效。
 - 页签与权限闸门转场：权限页与主界面之间 `Crossfade` 淡入淡出；照片 / 相册页签切换为淡入 + 视差横移。
 - 删除成功、操作失败提示改为统一胶囊 Snackbar（反色底）。
+- 相册页在大屏设备上按宽度显示 3 / 4 列卡片；时间线日期分组与排序改为优先拍摄时间；视频控制条在进度条上方新增倍速、静音、循环选项；相册页标题栏新增排序按钮。
 
 ### Fixed
 

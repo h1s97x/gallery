@@ -6,10 +6,12 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -293,7 +295,10 @@ private fun AlbumsContent(
 
         // ---- 更多项目 ----
         item(key = "header-more", span = { GridItemSpan(BASE_CELLS) }) {
-            SectionHeader("更多项目")
+            SectionHeader(
+                title = "更多项目",
+                onLongClick = { onOpenExtra(ExtraScreen.PRIVATE) },
+            )
         }
         item(key = "more-trash", span = { GridItemSpan(BASE_CELLS) }) {
             val subtitle = when {
@@ -326,18 +331,20 @@ private fun AlbumsContent(
                 onClick = { onOpenExtra(ExtraScreen.CLEANUP) },
             )
         }
-        item(key = "more-private", span = { GridItemSpan(BASE_CELLS) }) {
-            val subtitle = if (state.privateEntries.isEmpty()) {
-                "加密保存在应用私有目录"
-            } else {
-                "${state.privateEntries.size} 项 · 加密保存在应用私有目录"
+        if (!state.vaultHiddenEntry) {
+            item(key = "more-private", span = { GridItemSpan(BASE_CELLS) }) {
+                val subtitle = when {
+                    state.privateEntries.isNotEmpty() -> "${state.privateEntries.size} 项 · 加密保存在应用私有目录"
+                    state.vaultConfigured -> "已加锁 · 加密保存在应用私有目录"
+                    else -> "加密保存在应用私有目录"
+                }
+                MoreRow(
+                    icon = GalleryIcons.Lock,
+                    title = "私密图集",
+                    subtitle = subtitle,
+                    onClick = { onOpenExtra(ExtraScreen.PRIVATE) },
+                )
             }
-            MoreRow(
-                icon = GalleryIcons.Lock,
-                title = "私密图集",
-                subtitle = subtitle,
-                onClick = { onOpenExtra(ExtraScreen.PRIVATE) },
-            )
         }
         item(key = "more-locations", span = { GridItemSpan(BASE_CELLS) }) {
             val subtitle = when {
@@ -390,8 +397,13 @@ private fun AlbumsContent(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun SectionHeader(title: String, modifier: Modifier = Modifier) {
+private fun SectionHeader(
+    title: String,
+    modifier: Modifier = Modifier,
+    onLongClick: (() -> Unit)? = null,
+) {
     val palette = LocalGalleryPalette.current
     Text(
         text = title,
@@ -399,7 +411,14 @@ private fun SectionHeader(title: String, modifier: Modifier = Modifier) {
         color = palette.text,
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 4.dp, vertical = 2.dp),
+            .then(
+                if (onLongClick != null) {
+                    Modifier.combinedClickable(onClick = {}, onLongClick = onLongClick)
+                } else {
+                    Modifier
+                },
+            )
+            .padding(horizontal = 4.dp, vertical = 6.dp),
     )
 }
 

@@ -31,6 +31,7 @@ android {
 dependencies {
     implementation(libs.bundles.compose)
     implementation(libs.bundles.lifecycle)
+    implementation(libs.androidx.biometric)
     implementation(libs.zenkit.common)
 
     testImplementation(kotlin("test-junit"))

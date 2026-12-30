@@ -84,6 +84,14 @@ data class GalleryUiState(
     val privateSelectedIds: Set<String> = emptySet(),
     /** 已移入私密图集的原始媒体 id，在应用内从时间线与各图集中隐藏。 */
     val privateSourceIds: Set<Long> = emptySet(),
+    /** 私密图集是否已设置数字密码。 */
+    val vaultConfigured: Boolean = true,
+    /** 私密图集是否处于锁定状态（进入、退后台、手动锁定后为 true）。 */
+    val vaultLocked: Boolean = false,
+    val vaultFailedAttempts: Int = 0,
+    val vaultLockoutUntilSec: Long = 0L,
+    /** 是否在「更多项目」中隐藏私密图集入口（仍可长按「更多项目」进入）。 */
+    val vaultHiddenEntry: Boolean = false,
 ) {
     /** 过滤掉已加入私密图集后隐藏的条目。 */
     val visibleAllItems: List<MediaItem>

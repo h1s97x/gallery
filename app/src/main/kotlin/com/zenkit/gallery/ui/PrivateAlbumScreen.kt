@@ -29,12 +29,16 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -52,6 +56,8 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -61,6 +67,9 @@ import com.zenkit.gallery.domain.MediaItem
 import com.zenkit.gallery.domain.PrivateEntry
 import com.zenkit.gallery.domain.ThumbnailPolicy
 import com.zenkit.gallery.domain.TimelineGrouper
+import com.zenkit.gallery.domain.VaultLockPolicy
+import com.zenkit.gallery.domain.VaultLockSnapshot
+import com.zenkit.gallery.domain.VaultPin
 import com.zenkit.gallery.ui.components.EmptyState
 import com.zenkit.gallery.ui.components.GalleryIcons
 import com.zenkit.gallery.ui.components.LoadingBlock
@@ -72,6 +81,7 @@ import com.zenkit.gallery.ui.components.pressBounce
 import com.zenkit.gallery.ui.components.rememberHaptics
 import com.zenkit.gallery.ui.theme.LocalGalleryPalette
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import java.io.File
 
@@ -99,6 +109,12 @@ fun PrivateAlbumScreen(
     onRestoreSelected: () -> Unit,
     onReadBytes: suspend (PrivateEntry) -> ByteArray?,
     onExportPlayback: suspend (PrivateEntry) -> File?,
+    onSetupPin: (String) -> Boolean,
+    onUnlock: (String) -> Unit,
+    onBiometricUnlock: () -> Unit,
+    biometricAvailable: Boolean,
+    onLock: () -> Unit,
+    onSetHiddenEntry: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val palette = LocalGalleryPalette.current
@@ -106,13 +122,29 @@ fun PrivateAlbumScreen(
     var pendingRemove by remember { mutableStateOf<PrivateEntry?>(null) }
     var pendingRestore by remember { mutableStateOf<List<PrivateEntry>>(emptyList()) }
     var selecting by remember { mutableStateOf(false) }
+    var showSettings by remember { mutableStateOf(false) }
     val selectedEntries = state.privateEntries.filter { it.id in state.privateSelectedIds }
+    val locked = state.vaultLocked || !state.vaultConfigured
+    LaunchedEffect(locked) {
+        if (locked) {
+            viewing = null
+            pendingRemove = null
+            pendingRestore = emptyList()
+            selecting = false
+            showSettings = false
+        }
+    }
     fun exitSelection() {
         selecting = false
         onClearEntrySelection()
     }
     BackHandler {
+        if (!state.vaultConfigured || state.vaultLocked) {
+            onClose()
+            return@BackHandler
+        }
         when {
+            showSettings -> showSettings = false
             pendingRemove != null -> pendingRemove = null
             pendingRestore.isNotEmpty() -> pendingRestore = emptyList()
             viewing != null -> viewing = null
@@ -122,8 +154,19 @@ fun PrivateAlbumScreen(
         }
     }
     Box(modifier = modifier.fillMaxSize().background(palette.background)) {
-        if (state.privatePicking) {
-            PrivatePicker(
+        when {
+            !state.vaultConfigured -> VaultSetupScreen(
+                onClose = onClose,
+                onSetupPin = onSetupPin,
+            )
+            state.vaultLocked -> VaultUnlockScreen(
+                state = state,
+                onClose = onClose,
+                onUnlock = onUnlock,
+                onBiometricUnlock = onBiometricUnlock,
+                biometricAvailable = biometricAvailable,
+            )
+            state.privatePicking -> PrivatePicker(
                 state = state,
                 onCancelPick = onCancelPick,
                 onToggleSelect = onToggleSelect,
@@ -131,8 +174,7 @@ fun PrivateAlbumScreen(
                 onClearSelection = onClearSelection,
                 onConfirmAdd = onConfirmAdd,
             )
-        } else {
-            PrivateAlbumContent(
+            else -> PrivateAlbumContent(
                 state = state,
                 selecting = selecting,
                 selectedEntries = selectedEntries,
@@ -154,10 +196,11 @@ fun PrivateAlbumScreen(
                 },
                 onOpen = { viewing = it },
                 onReadBytes = onReadBytes,
+                onOpenSettings = { showSettings = true },
             )
         }
         val shown = viewing
-        if (shown != null) {
+        if (shown != null && state.vaultConfigured && !state.vaultLocked) {
             PrivateViewer(
                 entry = shown,
                 onReadBytes = onReadBytes,
@@ -167,6 +210,17 @@ fun PrivateAlbumScreen(
                 onRestore = { pendingRestore = listOf(shown) },
             )
         }
+    }
+    if (showSettings && state.vaultConfigured && !state.vaultLocked) {
+        VaultSettingsDialog(
+            hiddenEntry = state.vaultHiddenEntry,
+            onToggleHidden = onSetHiddenEntry,
+            onLock = {
+                showSettings = false
+                onLock()
+            },
+            onDismiss = { showSettings = false },
+        )
     }
     if (pendingRestore.isNotEmpty()) {
         val entries = pendingRestore
@@ -205,6 +259,257 @@ fun PrivateAlbumScreen(
 }
 
 @Composable
+private fun VaultSetupScreen(
+    onClose: () -> Unit,
+    onSetupPin: (String) -> Boolean,
+) {
+    val palette = LocalGalleryPalette.current
+    var pin by remember { mutableStateOf("") }
+    var confirm by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf<String?>(null) }
+    Column(modifier = Modifier.fillMaxSize()) {
+        ExtraTopBar(title = "私密图集", subtitle = "设置数字密码", onBack = onClose)
+        Box(modifier = Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 28.dp).padding(bottom = 60.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Icon(
+                    imageVector = GalleryIcons.Lock,
+                    contentDescription = null,
+                    modifier = Modifier.size(44.dp),
+                    tint = palette.accent,
+                )
+                Spacer(Modifier.height(16.dp))
+                Text(
+                    text = "为私密图集设置密码",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = palette.text,
+                )
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = "4–8 位数字密码；每次进入与退到后台后都需要解锁。密码只保存在本机，无法找回。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = palette.muted,
+                )
+                Spacer(Modifier.height(20.dp))
+                OutlinedTextField(
+                    value = pin,
+                    onValueChange = { input ->
+                        if (input.length <= VaultPin.MAX_LENGTH && input.all { it in '0'..'9' }) {
+                            pin = input
+                            error = null
+                        }
+                    },
+                    label = { Text("数字密码") },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(12.dp))
+                OutlinedTextField(
+                    value = confirm,
+                    onValueChange = { input ->
+                        if (input.length <= VaultPin.MAX_LENGTH && input.all { it in '0'..'9' }) {
+                            confirm = input
+                            error = null
+                        }
+                    },
+                    label = { Text("确认密码") },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                if (error != null) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = error!!,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+                Spacer(Modifier.height(20.dp))
+                PillButton(
+                    text = "设置并进入",
+                    onClick = {
+                        val p = pin
+                        val c = confirm
+                        error = when {
+                            !VaultPin.isValid(p) -> "请输入 ${VaultPin.MIN_LENGTH}–${VaultPin.MAX_LENGTH} 位数字密码"
+                            p != c -> "两次输入的密码不一致"
+                            !onSetupPin(p) -> "当前无法保存密码，请重试"
+                            else -> null
+                        }
+                    },
+                    container = palette.accent,
+                    content = palette.onAccent,
+                    modifier = Modifier.fillMaxWidth(),
+                    enabled = pin.length >= VaultPin.MIN_LENGTH && confirm.isNotEmpty(),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun VaultUnlockScreen(
+    state: GalleryUiState,
+    onClose: () -> Unit,
+    onUnlock: (String) -> Unit,
+    onBiometricUnlock: () -> Unit,
+    biometricAvailable: Boolean,
+) {
+    val palette = LocalGalleryPalette.current
+    var pin by remember { mutableStateOf("") }
+    var nowSec by remember { mutableStateOf(System.currentTimeMillis() / 1000L) }
+    val snapshot = VaultLockSnapshot(
+        configured = state.vaultConfigured,
+        locked = state.vaultLocked,
+        failedAttempts = state.vaultFailedAttempts,
+        lockoutUntilSec = state.vaultLockoutUntilSec,
+    )
+    val remaining = VaultLockPolicy.lockoutRemainingSec(snapshot, nowSec)
+    LaunchedEffect(state.vaultLockoutUntilSec) {
+        while (true) {
+            nowSec = System.currentTimeMillis() / 1000L
+            if (nowSec >= state.vaultLockoutUntilSec) break
+            delay(500L)
+        }
+    }
+    Column(modifier = Modifier.fillMaxSize()) {
+        ExtraTopBar(title = "私密图集", subtitle = "已锁定", onBack = onClose)
+        Box(modifier = Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 28.dp).padding(bottom = 60.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Icon(
+                    imageVector = GalleryIcons.Lock,
+                    contentDescription = null,
+                    modifier = Modifier.size(44.dp),
+                    tint = palette.accent,
+                )
+                Spacer(Modifier.height(16.dp))
+                Text(
+                    text = "私密图集已锁定",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = palette.text,
+                )
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = "输入密码后查看私密内容",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = palette.muted,
+                )
+                Spacer(Modifier.height(20.dp))
+                OutlinedTextField(
+                    value = pin,
+                    onValueChange = { input ->
+                        if (input.length <= VaultPin.MAX_LENGTH && input.all { it in '0'..'9' }) {
+                            pin = input
+                        }
+                    },
+                    label = { Text("数字密码") },
+                    singleLine = true,
+                    enabled = remaining == 0L,
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                val hint = when {
+                    remaining > 0L -> "尝试次数过多，请 $remaining 秒后再试"
+                    state.vaultFailedAttempts > 0 ->
+                        "密码错误，还可尝试 ${(VaultLockPolicy.MAX_ATTEMPTS - state.vaultFailedAttempts).coerceAtLeast(0)} 次"
+                    else -> null
+                }
+                if (hint != null) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = hint,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+                Spacer(Modifier.height(20.dp))
+                PillButton(
+                    text = "解锁",
+                    onClick = {
+                        val p = pin
+                        pin = ""
+                        onUnlock(p)
+                    },
+                    container = palette.accent,
+                    content = palette.onAccent,
+                    modifier = Modifier.fillMaxWidth(),
+                    enabled = remaining == 0L && VaultPin.isValid(pin),
+                )
+                if (biometricAvailable) {
+                    Spacer(Modifier.height(10.dp))
+                    PillButton(
+                        text = "使用指纹或面容解锁",
+                        onClick = onBiometricUnlock,
+                        container = palette.accentSoft,
+                        content = palette.onAccentSoft,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun VaultSettingsDialog(
+    hiddenEntry: Boolean,
+    onToggleHidden: (Boolean) -> Unit,
+    onLock: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val palette = LocalGalleryPalette.current
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = palette.surface,
+        title = { Text(text = "私密图集设置", color = palette.text) },
+        text = {
+            Column {
+                Text(
+                    text = "隐藏入口后，「相册 > 更多项目」不再显示私密图集；长按「更多项目」标题仍可进入。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = palette.muted,
+                )
+                Spacer(Modifier.height(14.dp))
+                PillButton(
+                    text = if (hiddenEntry) "显示更多项目中的入口" else "隐藏更多项目中的入口",
+                    onClick = { onToggleHidden(!hiddenEntry) },
+                    container = palette.accentSoft,
+                    content = palette.onAccentSoft,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(10.dp))
+                PillButton(
+                    text = "立即锁定",
+                    onClick = onLock,
+                    container = palette.accent,
+                    content = palette.onAccent,
+                    modifier = Modifier.fillMaxWidth(),
+                    icon = GalleryIcons.Lock,
+                )
+            }
+        },
+        confirmButton = {
+            PillButton(
+                text = "关闭",
+                onClick = onDismiss,
+                container = palette.accentSoft,
+                content = palette.onAccentSoft,
+            )
+        },
+    )
+}
+
+@Composable
 private fun PrivateAlbumContent(
     state: GalleryUiState,
     selecting: Boolean,
@@ -218,6 +523,7 @@ private fun PrivateAlbumContent(
     onRestoreSelected: () -> Unit,
     onOpen: (PrivateEntry) -> Unit,
     onReadBytes: suspend (PrivateEntry) -> ByteArray?,
+    onOpenSettings: () -> Unit,
 ) {
     val palette = LocalGalleryPalette.current
     val loadingFirst = !state.privateLoaded && state.privateLoading
@@ -254,6 +560,14 @@ private fun PrivateAlbumContent(
                     }
                 } else {
                     Row(verticalAlignment = Alignment.CenterVertically) {
+                        PillButton(
+                            text = "设置",
+                            onClick = onOpenSettings,
+                            container = palette.accentSoft,
+                            content = palette.onAccentSoft,
+                            icon = GalleryIcons.Lock,
+                        )
+                        Spacer(Modifier.width(8.dp))
                         if (state.privateEntries.isNotEmpty()) {
                             PillButton(
                                 text = "选择",

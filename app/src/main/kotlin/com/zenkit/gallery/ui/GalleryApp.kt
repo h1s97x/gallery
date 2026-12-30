@@ -9,10 +9,13 @@ import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
 import android.provider.Settings
+import android.view.WindowManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.RequiresApi
+import androidx.biometric.BiometricManager
+import androidx.biometric.BiometricPrompt
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
@@ -74,6 +77,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -117,6 +121,7 @@ private fun GalleryContent(viewModel: GalleryViewModel, imageLoader: MediaImageL
     var pendingDeleteEntryIds by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
     val granted = accessLevel != AccessLevel.NONE
     val partialAccess = accessLevel == AccessLevel.PARTIAL
+    val biometricAvailable = remember(context) { isBiometricAvailable(context) }
 
     val permissions = remember {
         PermissionPolicy.requested(Build.VERSION.SDK_INT).toTypedArray()
@@ -129,7 +134,7 @@ private fun GalleryContent(viewModel: GalleryViewModel, imageLoader: MediaImageL
         if (now != AccessLevel.NONE) denied = false else denied = true
     }
 
-    // 从系统设置返回时重新检查权限
+    // 从系统设置返回时重新检查权限；退到后台时自动锁定私密图集
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -139,10 +144,28 @@ private fun GalleryContent(viewModel: GalleryViewModel, imageLoader: MediaImageL
                     accessLevel = now
                     if (now != AccessLevel.NONE) denied = false
                 }
+            } else if (event == Lifecycle.Event.ON_STOP) {
+                viewModel.onAppBackgrounded()
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    // 私密图集页面（含私密查看器）禁止截屏与最近任务预览
+    DisposableEffect(state.extraScreen, context) {
+        val window = (context as? Activity)?.window
+        val secure = state.extraScreen == ExtraScreen.PRIVATE
+        if (window != null) {
+            if (secure) {
+                window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+            } else {
+                window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+            }
+        }
+        onDispose {
+            if (secure) window?.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        }
     }
 
     // 获得权限或切换访问级别（全部 ↔ 部分）后重新加载数据
@@ -309,6 +332,14 @@ private fun GalleryContent(viewModel: GalleryViewModel, imageLoader: MediaImageL
                                     onRestoreSelected = viewModel::restoreSelectedPrivate,
                                     onReadBytes = viewModel::readPrivateBytes,
                                     onExportPlayback = viewModel::exportPrivateForPlayback,
+                                    onSetupPin = viewModel::setupVaultPin,
+                                    onUnlock = viewModel::unlockVault,
+                                    onBiometricUnlock = {
+                                        showBiometricPrompt(context) { viewModel.unlockVaultWithBiometric() }
+                                    },
+                                    biometricAvailable = biometricAvailable,
+                                    onLock = viewModel::lockVault,
+                                    onSetHiddenEntry = viewModel::setVaultHiddenEntry,
                                 )
                             }
                             else -> {
@@ -570,4 +601,31 @@ private fun openAppSettings(context: Context) {
         Uri.fromParts("package", context.packageName, null),
     ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     runCatching { context.startActivity(intent) }
+}
+
+private fun isBiometricAvailable(context: Context): Boolean = runCatching {
+    BiometricManager.from(context)
+        .canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_WEAK) == BiometricManager.BIOMETRIC_SUCCESS
+}.getOrDefault(false)
+
+private fun showBiometricPrompt(context: Context, onSuccess: () -> Unit) {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return
+    val activity = context as? FragmentActivity ?: return
+    runCatching {
+        val prompt = BiometricPrompt(
+            activity,
+            activity.mainExecutor,
+            object : BiometricPrompt.AuthenticationCallback() {
+                override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
+                    onSuccess()
+                }
+            },
+        )
+        val info = BiometricPrompt.PromptInfo.Builder()
+            .setTitle("解锁私密图集")
+            .setNegativeButtonText("使用密码")
+            .setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_WEAK)
+            .build()
+        prompt.authenticate(info)
+    }
 }

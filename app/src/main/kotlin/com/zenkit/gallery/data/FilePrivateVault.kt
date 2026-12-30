@@ -6,7 +6,6 @@ import android.content.Context
 import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
-import android.util.Base64
 import com.zenkit.gallery.domain.MediaItem
 import com.zenkit.gallery.domain.PrivateEntry
 import com.zenkit.gallery.domain.PrivateVault
@@ -24,8 +23,8 @@ import java.util.UUID
 /**
  * 私密图集的本地实现：只在应用私有目录 filesDir/private_album/ 内读写，
  * 每个文件使用 AES-256-GCM 加密（12 字节随机 IV 前置），文件名为随机 UUID，
- * 不写入系统媒体库、不保留原始文件名。密钥保存在应用私有 SharedPreferences 中
- * （仅本应用可访问；root / 系统备份可能读到，详见文档中的风险说明）。
+ * 不写入系统媒体库、不保留原始文件名。主密钥经 Android Keystore 密钥包装后
+ * 保存在应用私有 SharedPreferences 中，不再明文落盘。
  */
 class FilePrivateVault(
     context: Context,
@@ -41,22 +40,8 @@ class FilePrivateVault(
     private val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     private val mutex = Mutex()
 
-    private val keyBytes: ByteArray by lazy {
-        val stored = prefs.getString(KEY_SECRET, null)
-        if (stored != null) {
-            runCatching { Base64.decode(stored, Base64.NO_WRAP) }.getOrNull()
-                ?.takeIf { it.size == KEY_BYTES }
-                ?: generateKey()
-        } else {
-            generateKey()
-        }
-    }
-
-    private fun generateKey(): ByteArray {
-        val bytes = PrivateCrypto.randomKey()
-        prefs.edit().putString(KEY_SECRET, Base64.encodeToString(bytes, Base64.NO_WRAP)).apply()
-        return bytes
-    }
+    private val keyStore = VaultKeyStore(prefs)
+    private val keyBytes: ByteArray by lazy { keyStore.loadOrCreate() }
 
     override suspend fun list(): List<PrivateEntry> = withContext(io) {
         mutex.withLock {
@@ -284,8 +269,7 @@ class FilePrivateVault(
         const val CACHE_DIR_NAME = "private_playback"
         const val PREFS_NAME = "gallery_private_vault"
         const val KEY_ENTRIES = "entries"
-        const val KEY_SECRET = "vault_key"
-        private const val KEY_BYTES = PrivateCrypto.KEY_BYTES
+        const val KEY_SECRET = VaultKeyStore.KEY_SECRET
         private const val IV_BYTES = PrivateCrypto.IV_BYTES
     }
 }

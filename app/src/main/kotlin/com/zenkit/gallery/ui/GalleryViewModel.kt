@@ -26,6 +26,10 @@ import com.zenkit.gallery.domain.PrivateVault
 import com.zenkit.gallery.domain.SelectionState
 import com.zenkit.gallery.domain.TimelineScale
 import com.zenkit.gallery.domain.TrashStore
+import com.zenkit.gallery.domain.VaultLockPolicy
+import com.zenkit.gallery.domain.VaultLockSnapshot
+import com.zenkit.gallery.domain.VaultLockStore
+import com.zenkit.gallery.domain.VaultPin
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -49,6 +53,8 @@ class GalleryViewModel(
     private val locationProvider: LocationProvider? = null,
     private val trashStore: TrashStore? = null,
     private val privateVault: PrivateVault? = null,
+    private val vaultLockStore: VaultLockStore? = null,
+    private val clockSec: () -> Long = { System.currentTimeMillis() / 1000L },
     private val sdkInt: Int = Build.VERSION.SDK_INT,
     private val io: CoroutineDispatcher = Dispatchers.IO,
     scope: CoroutineScope? = null,
@@ -62,6 +68,9 @@ class GalleryViewModel(
             columns = GridColumns.fromColumns(preferences.loadColumns()),
             albumSort = preferences.loadAlbumSort(),
             pinnedOrder = preferences.loadPinnedOrder(),
+            vaultConfigured = vaultLockStore?.isConfigured() ?: true,
+            vaultLocked = vaultLockStore?.let { it.isConfigured() } ?: false,
+            vaultHiddenEntry = vaultLockStore?.isHiddenEntry() ?: false,
         ),
     )
     val state: StateFlow<GalleryUiState> = _state.asStateFlow()
@@ -365,7 +374,10 @@ class GalleryViewModel(
             ExtraScreen.TRASH -> loadTrash()
             ExtraScreen.CLEANUP -> loadCleanup()
             ExtraScreen.LOCATIONS -> loadLocations()
-            ExtraScreen.PRIVATE -> loadPrivate()
+            ExtraScreen.PRIVATE -> {
+                refreshVaultLock()
+                loadPrivate()
+            }
         }
     }
 
@@ -379,6 +391,144 @@ class GalleryViewModel(
                 selection = it.selection.clear(),
             )
         }
+        refreshVaultLock()
+        lockVaultIfConfigured()
+    }
+
+    // ----- 私密图集密码锁 -----
+
+    private fun snapshotOf(s: GalleryUiState, hidden: Boolean): VaultLockSnapshot = VaultLockSnapshot(
+        configured = s.vaultConfigured,
+        locked = s.vaultLocked,
+        failedAttempts = s.vaultFailedAttempts,
+        lockoutUntilSec = s.vaultLockoutUntilSec,
+        hiddenEntry = hidden,
+    )
+
+    private fun refreshVaultLock() {
+        val store = vaultLockStore ?: return
+        val configured = store.isConfigured()
+        _state.update { s ->
+            val snapshot = VaultLockSnapshot(
+                configured = configured,
+                locked = s.vaultLocked,
+                failedAttempts = s.vaultFailedAttempts,
+                lockoutUntilSec = s.vaultLockoutUntilSec,
+                hiddenEntry = store.isHiddenEntry(),
+            )
+            val next = if (configured) VaultLockPolicy.entering(snapshot) else snapshot.copy(locked = false)
+            s.copy(
+                vaultConfigured = next.configured,
+                vaultLocked = next.locked,
+                vaultHiddenEntry = next.hiddenEntry,
+            )
+        }
+    }
+
+    private fun applyVaultSnapshot(snapshot: VaultLockSnapshot) {
+        _state.update { s ->
+            s.copy(
+                vaultConfigured = snapshot.configured,
+                vaultLocked = snapshot.locked,
+                vaultFailedAttempts = snapshot.failedAttempts,
+                vaultLockoutUntilSec = snapshot.lockoutUntilSec,
+                vaultHiddenEntry = snapshot.hiddenEntry,
+                privatePicking = if (snapshot.locked) false else s.privatePicking,
+                privateSelectedIds = if (snapshot.locked) emptySet() else s.privateSelectedIds,
+            )
+        }
+        if (snapshot.locked) privateVault?.clearCache()
+    }
+
+    private fun lockVaultIfConfigured() {
+        val store = vaultLockStore ?: return
+        if (!store.isConfigured()) return
+        _state.update { s ->
+            val next = VaultLockPolicy.lock(snapshotOf(s, store.isHiddenEntry()))
+            s.copy(
+                vaultConfigured = next.configured,
+                vaultLocked = next.locked,
+                vaultFailedAttempts = next.failedAttempts,
+                vaultLockoutUntilSec = next.lockoutUntilSec,
+                privatePicking = if (next.locked) false else s.privatePicking,
+                privateSelectedIds = if (next.locked) emptySet() else s.privateSelectedIds,
+            )
+        }
+        privateVault?.clearCache()
+    }
+
+    /** 首次为私密图集设置 4–8 位数字密码，成功后直接进入已解锁状态。 */
+    fun setupVaultPin(pin: String): Boolean {
+        val store = vaultLockStore ?: return false
+        if (!VaultPin.isValid(pin)) return false
+        workScope.launch {
+            val ok = runCatching { withContext(io) { store.savePin(pin) } }.isSuccess
+            if (!ok) return@launch
+            _state.update { s ->
+                val next = VaultLockPolicy.afterConfigured(snapshotOf(s, store.isHiddenEntry()))
+                s.copy(
+                    vaultConfigured = next.configured,
+                    vaultLocked = next.locked,
+                    vaultFailedAttempts = next.failedAttempts,
+                    vaultLockoutUntilSec = next.lockoutUntilSec,
+                )
+            }
+        }
+        return true
+    }
+
+    /** 用数字密码解锁；连续输错 5 次锁定 30 秒。 */
+    fun unlockVault(pin: String) {
+        val store = vaultLockStore ?: return
+        workScope.launch {
+            val now = clockSec()
+            val snapshot = snapshotOf(_state.value, store.isHiddenEntry())
+            val valid = withContext(io) {
+                VaultPin.isValid(pin) &&
+                    !VaultLockPolicy.isLockedOut(snapshot, now) &&
+                    store.verifyPin(pin)
+            }
+            val decision = VaultLockPolicy.unlock(snapshot, now, valid)
+            applyVaultSnapshot(decision.snapshot)
+        }
+    }
+
+    /** 系统生物识别验证通过后解锁（仅在已设置密码且已锁定时生效）。 */
+    fun unlockVaultWithBiometric() {
+        val store = vaultLockStore ?: return
+        if (!store.isConfigured()) return
+        _state.update { s ->
+            s.copy(
+                vaultConfigured = s.vaultConfigured,
+                vaultLocked = false,
+                vaultFailedAttempts = 0,
+                vaultLockoutUntilSec = 0L,
+                vaultHiddenEntry = store.isHiddenEntry(),
+            )
+        }
+    }
+
+    /** 手动锁定私密图集。 */
+    fun lockVault() {
+        val store = vaultLockStore ?: return
+        if (!store.isConfigured()) return
+        lockVaultIfConfigured()
+    }
+
+    /** 应用退到后台时自动锁定私密图集并清理解密缓存。 */
+    fun onAppBackgrounded() {
+        val store = vaultLockStore
+        if (store != null && store.isConfigured()) {
+            lockVaultIfConfigured()
+        } else {
+            privateVault?.clearCache()
+        }
+    }
+
+    fun setVaultHiddenEntry(hidden: Boolean) {
+        val store = vaultLockStore ?: return
+        store.setHiddenEntry(hidden)
+        _state.update { it.copy(vaultHiddenEntry = hidden) }
     }
 
     // ----- 最近删除 -----

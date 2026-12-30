@@ -21,4 +21,7 @@ class AppContainer(context: Context) {
     val privateVault: FilePrivateVault by lazy {
         FilePrivateVault(appContext, appContext.contentResolver)
     }
+    val vaultLockStore: VaultLockStoreImpl by lazy {
+        VaultLockStoreImpl(appContext)
+    }
 }

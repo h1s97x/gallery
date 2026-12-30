@@ -2,17 +2,17 @@ package com.zenkit.gallery
 
 import android.content.Intent
 import android.os.Bundle
-import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.zenkit.gallery.domain.LauncherShortcut
 import com.zenkit.gallery.ui.GalleryApp
 import com.zenkit.gallery.ui.GalleryViewModel
 
-class MainActivity : ComponentActivity() {
+class MainActivity : FragmentActivity() {
 
     private val viewModel: GalleryViewModel by viewModels {
         val container = (application as GalleryApplication).container
@@ -24,6 +24,7 @@ class MainActivity : ComponentActivity() {
                     locationProvider = container.locationProvider,
                     trashStore = container.trashStore,
                     privateVault = container.privateVault,
+                    vaultLockStore = container.vaultLockStore,
                 )
             }
         }

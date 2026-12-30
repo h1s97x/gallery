@@ -7,6 +7,7 @@ import com.zenkit.gallery.domain.PrivateEntry
 import com.zenkit.gallery.domain.PrivateVault
 import com.zenkit.gallery.domain.TrashEntry
 import com.zenkit.gallery.domain.TrashStore
+import com.zenkit.gallery.domain.VaultLockStore
 import com.zenkit.gallery.sampleItem
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -132,6 +133,32 @@ private class FakePrivateVault : PrivateVault {
     }
 }
 
+private class FakeVaultLockStore(
+    var configured: Boolean = false,
+    var pin: String? = null,
+    var hidden: Boolean = false,
+) : VaultLockStore {
+    var savedPin: String? = null
+    var hiddenSaved: Boolean? = null
+
+    override fun isConfigured(): Boolean = configured
+
+    override fun verifyPin(pin: String): Boolean = configured && this.pin == pin
+
+    override fun savePin(pin: String) {
+        savedPin = pin
+        this.pin = pin
+        configured = true
+    }
+
+    override fun isHiddenEntry(): Boolean = hidden
+
+    override fun setHiddenEntry(hidden: Boolean) {
+        hiddenSaved = hidden
+        this.hidden = hidden
+    }
+}
+
 private class FakeLocationProvider(private val points: Map<Long, GeoPoint>) : LocationProvider {
     var reads = 0
     var throwOnRead = false
@@ -154,6 +181,8 @@ class GalleryViewModelRedesignTest {
         locations: LocationProvider? = null,
         trash: TrashStore? = null,
         vault: PrivateVault? = null,
+        vaultLock: VaultLockStore? = null,
+        clockSec: () -> Long = { 1_000L },
         sdkInt: Int = 36,
     ): GalleryViewModel = GalleryViewModel(
         repository = repo,
@@ -161,6 +190,8 @@ class GalleryViewModelRedesignTest {
         locationProvider = locations,
         trashStore = trash,
         privateVault = vault,
+        vaultLockStore = vaultLock,
+        clockSec = clockSec,
         sdkInt = sdkInt,
         io = Dispatchers.Unconfined,
         scope = CoroutineScope(Dispatchers.Unconfined),
@@ -1012,5 +1043,127 @@ class GalleryViewModelRedesignTest {
 
         assertEquals(state.photos.items, GalleryViewModel.itemsFor(state, ViewerOrigin.PHOTOS))
         assertEquals(state.albumItems.items, GalleryViewModel.itemsFor(state, ViewerOrigin.ALBUM))
+    }
+
+    // ---------- 私密图集密码锁 / 退后台自动上锁 / 隐藏入口 ----------
+
+    @Test
+    fun vaultLockFirstEntryRequiresSetupThenUnlocks() = runTest {
+        val repo = FakeRepository(listOf(sampleItem(1)))
+        val vault = FakePrivateVault()
+        val lock = FakeVaultLockStore()
+        val vm = newViewModel(repo, vault = vault, vaultLock = lock)
+        assertFalse(vm.state.value.vaultConfigured)
+        vm.openExtra(ExtraScreen.PRIVATE)
+        assertFalse(vm.state.value.vaultConfigured)
+        val state = vm.state.value
+        assertFalse(state.vaultLocked)
+
+        assertFalse(vm.setupVaultPin("12"), "过短密码不保存")
+        assertNull(lock.savedPin)
+        assertTrue(vm.setupVaultPin("2468"))
+        assertEquals("2468", lock.savedPin)
+        val after = vm.state.value
+        assertTrue(after.vaultConfigured)
+        assertFalse(after.vaultLocked)
+        assertTrue(after.privateLoaded)
+
+        vm.closeExtra()
+        assertTrue(vm.state.value.vaultLocked)
+        vm.openExtra(ExtraScreen.PRIVATE)
+        assertTrue(vm.state.value.vaultLocked, "重新进入必须重新解锁")
+        assertTrue(vm.state.value.privateEntries.isEmpty() || vm.state.value.vaultLocked)
+    }
+
+    @Test
+    fun vaultUnlockWrongPinCountsDownAndCorrectPinUnlocks() = runTest {
+        val repo = FakeRepository(listOf(sampleItem(1)))
+        val lock = FakeVaultLockStore(configured = true, pin = "1357")
+        val vault = FakePrivateVault()
+        var now = 1_000L
+        val vm = newViewModel(repo, vault = vault, vaultLock = lock, clockSec = { now })
+        vm.openExtra(ExtraScreen.PRIVATE)
+        assertTrue(vm.state.value.vaultLocked)
+
+        vm.unlockVault("0000")
+        assertTrue(vm.state.value.vaultLocked)
+        assertEquals(1, vm.state.value.vaultFailedAttempts)
+        vm.unlockVault("1111")
+        assertEquals(2, vm.state.value.vaultFailedAttempts)
+
+        vm.unlockVault("1357")
+        val state = vm.state.value
+        assertFalse(state.vaultLocked)
+        assertEquals(0, state.vaultFailedAttempts)
+        assertEquals(0L, state.vaultLockoutUntilSec)
+    }
+
+    @Test
+    fun vaultLockoutAfterFiveWrongPinsBlocksCorrectPinUntilExpiry() = runTest {
+        val repo = FakeRepository(listOf(sampleItem(1)))
+        val lock = FakeVaultLockStore(configured = true, pin = "1357")
+        var now = 2_000L
+        val vm = newViewModel(repo, vaultLock = lock, clockSec = { now })
+        vm.openExtra(ExtraScreen.PRIVATE)
+        repeat(5) { vm.unlockVault("0000") }
+        assertTrue(vm.state.value.vaultLocked)
+        assertEquals(0, vm.state.value.vaultFailedAttempts)
+        assertEquals(2_030L, vm.state.value.vaultLockoutUntilSec)
+
+        vm.unlockVault("1357")
+        assertTrue(vm.state.value.vaultLocked, "限时锁定期间正确密码也不放行")
+        assertEquals(2_030L, vm.state.value.vaultLockoutUntilSec)
+
+        now = 2_030L
+        vm.unlockVault("1357")
+        assertFalse(vm.state.value.vaultLocked)
+        assertEquals(0L, vm.state.value.vaultLockoutUntilSec)
+    }
+
+    @Test
+    fun vaultLocksOnBackgroundCloseAndManualLockClearingCache() = runTest {
+        val repo = FakeRepository(listOf(sampleItem(1)))
+        val lock = FakeVaultLockStore(configured = true, pin = "1357")
+        val vault = FakePrivateVault()
+        val vm = newViewModel(repo, vault = vault, vaultLock = lock)
+        vm.openExtra(ExtraScreen.PRIVATE)
+        vm.unlockVault("1357")
+        assertFalse(vm.state.value.vaultLocked)
+        vm.startPrivatePick()
+        assertTrue(vm.state.value.privatePicking)
+
+        vm.onAppBackgrounded()
+        assertTrue(vm.state.value.vaultLocked)
+        assertFalse(vm.state.value.privatePicking)
+        assertEquals(1, vault.clearCacheCalls)
+
+        vm.unlockVault("1357")
+        vm.lockVault()
+        assertTrue(vm.state.value.vaultLocked)
+        assertTrue(vault.clearCacheCalls >= 2)
+
+        vm.unlockVaultWithBiometric()
+        assertFalse(vm.state.value.vaultLocked)
+        vm.unlockVaultWithBiometric()
+        assertFalse(vm.state.value.vaultLocked)
+    }
+
+    @Test
+    fun vaultHiddenEntryPersistsAndBiometricUnlockRequiresConfiguredVault() = runTest {
+        val repo = FakeRepository(listOf(sampleItem(1)))
+        val lock = FakeVaultLockStore(configured = true, pin = "1357", hidden = true)
+        val vm = newViewModel(repo, vaultLock = lock)
+        assertTrue(vm.state.value.vaultHiddenEntry)
+        vm.setVaultHiddenEntry(false)
+        assertEquals(false, lock.hiddenSaved)
+        assertFalse(vm.state.value.vaultHiddenEntry)
+        vm.setVaultHiddenEntry(true)
+        assertTrue(vm.state.value.vaultHiddenEntry)
+        assertTrue(lock.hidden)
+
+        val unconfiguredLock = FakeVaultLockStore()
+        val vm2 = newViewModel(repo, vaultLock = unconfiguredLock)
+        vm2.unlockVaultWithBiometric()
+        assertFalse(vm2.state.value.vaultConfigured)
     }
 }

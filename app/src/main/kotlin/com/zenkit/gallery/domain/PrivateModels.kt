@@ -39,6 +39,12 @@ interface PrivateVault {
     /** 解密到缓存文件（视频播放用），失败返回 null。 */
     suspend fun exportForPlayback(entry: PrivateEntry): java.io.File?
 
-    /** 清理播放缓存文件。 */
+    /** 解密到分享专用临时目录（供 FileProvider 授权给目标应用），失败返回 null。 */
+    suspend fun exportForShare(entry: PrivateEntry): java.io.File? = exportForPlayback(entry)
+
+    /** 清理播放缓存文件（不清理分享临时目录，避免打断正在进行的分享读取）。 */
     fun clearCache()
+
+    /** 清理分享临时目录。 */
+    fun clearShareCache() {}
 }

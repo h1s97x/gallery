@@ -344,6 +344,20 @@ object GalleryIcons {
     }
 
     /** 带逆时针箭头的时钟：最近删除 / 恢复。 */
+    val Share: ImageVector by lazy {
+        strokeIcon("Share") {
+            moveTo(12f, 15f)
+            lineTo(12f, 4f)
+            moveTo(8f, 8f)
+            lineTo(12f, 4f)
+            lineTo(16f, 8f)
+            moveTo(6f, 12f)
+            lineTo(6f, 19f)
+            lineTo(18f, 19f)
+            lineTo(18f, 12f)
+        }
+    }
+
     val History: ImageVector by lazy {
         strokeIcon("History") {
             moveTo(5.5f, 12f)

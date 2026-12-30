@@ -54,6 +54,7 @@ fun AlbumDetailScreen(
     onClearSelection: () -> Unit,
     onSelectAll: () -> Unit,
     onDeleteSelected: () -> Unit,
+    onShareSelected: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val palette = LocalGalleryPalette.current
@@ -114,6 +115,7 @@ fun AlbumDetailScreen(
                     allSelected = allSelected,
                     onClose = onClearSelection,
                     onSelectAll = onSelectAll,
+                    onShare = onShareSelected,
                     onDelete = onDeleteSelected,
                 )
             } else {

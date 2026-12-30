@@ -813,6 +813,13 @@ class GalleryViewModel(
     suspend fun exportPrivateForPlayback(entry: PrivateEntry): File? =
         privateVault?.let { runCatching { it.exportForPlayback(entry) }.getOrNull() }
 
+    suspend fun exportPrivateForShare(entry: PrivateEntry): File? =
+        privateVault?.let { runCatching { it.exportForShare(entry) }.getOrNull() }
+
+    fun clearPrivateShareCache() {
+        privateVault?.clearShareCache()
+    }
+
     // ---------- 桌面快捷方式 ----------
 
     /** 桌面长按快捷方式：关闭查看器 / 相册详情 / 二级页面 / 多选，跳到对应筛选或页签。 */

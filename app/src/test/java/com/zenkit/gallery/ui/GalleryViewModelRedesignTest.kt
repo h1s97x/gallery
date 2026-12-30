@@ -80,6 +80,8 @@ private class FakePrivateVault : PrivateVault {
     var throwOnRead = false
     var readResult: ByteArray? = null
     var playbackFile: File? = null
+    var shareFile: File? = null
+    var clearShareCacheCalls = 0
     var throwOnList = false
     var throwOnRestore = false
 
@@ -128,8 +130,14 @@ private class FakePrivateVault : PrivateVault {
 
     override suspend fun exportForPlayback(entry: PrivateEntry): File? = playbackFile
 
+    override suspend fun exportForShare(entry: PrivateEntry): File? = shareFile ?: playbackFile
+
     override fun clearCache() {
         clearCacheCalls++
+    }
+
+    override fun clearShareCache() {
+        clearShareCacheCalls++
     }
 }
 
@@ -1146,6 +1154,31 @@ class GalleryViewModelRedesignTest {
         assertFalse(vm.state.value.vaultLocked)
         vm.unlockVaultWithBiometric()
         assertFalse(vm.state.value.vaultLocked)
+    }
+
+    @Test
+    fun privateShareExportForwardsFileAndClearsShareCache() = runTest {
+        val repo = FakeRepository(listOf(sampleItem(1)))
+        val vault = FakePrivateVault()
+        val exported = File("cache/private_share/p-1/photo.jpg")
+        vault.shareFile = exported
+        val vm = newViewModel(repo, vault = vault)
+        val entry = PrivateEntry(
+            id = "p-1",
+            sourceId = 1,
+            displayName = "photo.jpg",
+            mimeType = "image/jpeg",
+            isVideo = false,
+            width = 10,
+            height = 10,
+            durationMs = 0,
+            sizeBytes = 10,
+            addedAtSec = 1,
+        )
+        assertEquals(exported, vm.exportPrivateForShare(entry))
+        vm.clearPrivateShareCache()
+        assertEquals(1, vault.clearShareCacheCalls)
+        assertEquals(null, newViewModel(repo).exportPrivateForShare(entry))
     }
 
     @Test

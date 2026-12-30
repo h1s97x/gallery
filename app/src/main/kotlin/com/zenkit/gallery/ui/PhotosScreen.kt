@@ -113,6 +113,7 @@ fun PhotosScreen(
     onClearSelection: () -> Unit,
     onSelectAll: () -> Unit,
     onDeleteSelected: () -> Unit,
+    onShareSelected: () -> Unit,
     onCycleScale: () -> Unit,
     onZoomIn: () -> Unit,
     onZoomOut: () -> Unit,
@@ -189,6 +190,7 @@ fun PhotosScreen(
                         allSelected = allSelected,
                         onClose = onClearSelection,
                         onSelectAll = onSelectAll,
+                        onShare = onShareSelected,
                         onDelete = onDeleteSelected,
                     )
                 } else {
@@ -829,6 +831,7 @@ fun SelectionTopBar(
     allSelected: Boolean,
     onClose: () -> Unit,
     onSelectAll: () -> Unit,
+    onShare: () -> Unit,
     onDelete: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -893,6 +896,15 @@ fun SelectionTopBar(
                 )
             }
         }
+        Spacer(Modifier.width(8.dp))
+        RoundIconButton(
+            icon = GalleryIcons.Share,
+            contentDescription = "分享所选",
+            onClick = onShare,
+            tint = palette.accent,
+            background = palette.accentSoft,
+            bordered = false,
+        )
         Spacer(Modifier.width(8.dp))
         RoundIconButton(
             icon = GalleryIcons.Trash,

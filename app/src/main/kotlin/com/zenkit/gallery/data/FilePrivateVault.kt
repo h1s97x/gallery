@@ -10,6 +10,7 @@ import com.zenkit.gallery.domain.MediaItem
 import com.zenkit.gallery.domain.PrivateEntry
 import com.zenkit.gallery.domain.PrivateVault
 import com.zenkit.gallery.domain.RestoreNaming
+import com.zenkit.gallery.domain.ShareNaming
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
@@ -37,8 +38,14 @@ class FilePrivateVault(
     private val appContext = context.applicationContext
     private val dir = File(appContext.filesDir, DIR_NAME).apply { mkdirs() }
     private val cacheDir = File(appContext.cacheDir, CACHE_DIR_NAME)
+    private val shareDir = File(appContext.cacheDir, SHARE_DIR_NAME)
     private val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     private val mutex = Mutex()
+
+    init {
+        // 进程重启后清理上次遗留的分享临时文件
+        runCatching { shareDir.deleteRecursively() }
+    }
 
     private val keyStore = VaultKeyStore(prefs)
     private val keyBytes: ByteArray by lazy { keyStore.loadOrCreate() }
@@ -201,8 +208,27 @@ class FilePrivateVault(
         }.getOrNull()
     }
 
+    override suspend fun exportForShare(entry: PrivateEntry): File? = withContext(io) {
+        val bytes = readBytes(entry) ?: return@withContext null
+        runCatching {
+            val dir = File(shareDir, ShareNaming.safeSegment(entry.id, "item"))
+            dir.mkdirs()
+            val target = File(dir, ShareNaming.fileName(entry.displayName, entry.mimeType, entry.id))
+            target.writeBytes(bytes)
+            target
+        }.getOrNull()
+    }
+
     override fun clearCache() {
-        runCatching { cacheDir.listFiles()?.forEach { it.delete() } }
+        runCatching {
+            cacheDir.listFiles()
+                ?.filter { it.name != SHARE_DIR_NAME }
+                ?.forEach { it.deleteRecursively() }
+        }
+    }
+
+    override fun clearShareCache() {
+        runCatching { shareDir.deleteRecursively() }
     }
 
     private fun encrypt(plain: ByteArray): ByteArray = PrivateCrypto.encrypt(plain, keyBytes)
@@ -267,6 +293,7 @@ class FilePrivateVault(
     companion object {
         const val DIR_NAME = "private_album"
         const val CACHE_DIR_NAME = "private_playback"
+        const val SHARE_DIR_NAME = "private_share"
         const val PREFS_NAME = "gallery_private_vault"
         const val KEY_ENTRIES = "entries"
         const val KEY_SECRET = VaultKeyStore.KEY_SECRET

@@ -77,14 +77,18 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.core.content.FileProvider
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.zenkit.gallery.BuildConfig
 import com.zenkit.gallery.data.MediaImageLoader
 import com.zenkit.gallery.domain.AccessLevel
 import com.zenkit.gallery.domain.PermissionPolicy
+import com.zenkit.gallery.domain.PrivateEntry
+import com.zenkit.gallery.domain.ShareTarget
 import com.zenkit.gallery.ui.components.GalleryIcons
 import com.zenkit.gallery.ui.components.LocalImageLoader
 import com.zenkit.gallery.ui.components.rememberHaptics
@@ -92,6 +96,7 @@ import com.zenkit.gallery.ui.theme.GalleryMotion
 import com.zenkit.gallery.ui.theme.GalleryShapes
 import com.zenkit.gallery.ui.theme.GalleryTheme
 import com.zenkit.gallery.ui.theme.LocalGalleryPalette
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /** 应用根界面：主题 + 权限闸门 + 悬浮胶囊底栏 + 各页面 + 全屏查看器 + 系统删除确认。 */
@@ -122,6 +127,52 @@ private fun GalleryContent(viewModel: GalleryViewModel, imageLoader: MediaImageL
     val granted = accessLevel != AccessLevel.NONE
     val partialAccess = accessLevel == AccessLevel.PARTIAL
     val biometricAvailable = remember(context) { isBiometricAvailable(context) }
+
+    // 系统分享选择器：返回后延迟清理私密分享临时文件，避免目标应用仍在读取时被删
+    val shareChooserLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult(),
+    ) {
+        scope.launch {
+            delay(120_000L)
+            viewModel.clearPrivateShareCache()
+        }
+    }
+
+    fun launchShare(targets: List<ShareTarget>) {
+        val chooser = buildShareChooser(context, targets)
+        if (chooser == null) {
+            scope.launch { snackbarHostState.showSnackbar("没有可分享的内容") }
+        } else {
+            shareChooserLauncher.launch(chooser)
+        }
+    }
+
+    fun shareSelectedMedia() {
+        val selected = viewModel.state.value.selection.selected
+        val targets = viewModel.state.value.selectableItems
+            .filter { it.id in selected }
+            .map { ShareTarget(it.contentUri, it.mimeType) }
+        launchShare(targets)
+    }
+
+    fun sharePrivateEntries(entries: List<PrivateEntry>) {
+        if (entries.isEmpty()) return
+        scope.launch {
+            val targets = entries.mapNotNull { entry ->
+                viewModel.exportPrivateForShare(entry)?.let { file ->
+                    runCatching {
+                        val uri = FileProvider.getUriForFile(context, "${BuildConfig.APPLICATION_ID}.fileprovider", file)
+                        ShareTarget(uri.toString(), entry.mimeType)
+                    }.getOrNull()
+                }
+            }
+            if (targets.isEmpty()) {
+                snackbarHostState.showSnackbar("分享准备失败，请重试")
+            } else {
+                launchShare(targets)
+            }
+        }
+    }
 
     val permissions = remember {
         PermissionPolicy.requested(Build.VERSION.SDK_INT).toTypedArray()
@@ -292,6 +343,7 @@ private fun GalleryContent(viewModel: GalleryViewModel, imageLoader: MediaImageL
                                 onClearSelection = viewModel::clearSelection,
                                 onSelectAll = viewModel::selectAll,
                                 onDeleteSelected = { requestDelete(state.selection.selected) },
+                                onShareSelected = { shareSelectedMedia() },
                             )
                             extra != null -> when (extra) {
                                 ExtraScreen.TRASH -> TrashScreen(
@@ -330,6 +382,7 @@ private fun GalleryContent(viewModel: GalleryViewModel, imageLoader: MediaImageL
                                     onToggleSelectAll = viewModel::toggleSelectAllPrivate,
                                     onClearEntrySelection = viewModel::clearPrivateSelection,
                                     onRestoreSelected = viewModel::restoreSelectedPrivate,
+                                    onShareEntries = { entries -> sharePrivateEntries(entries) },
                                     onReadBytes = viewModel::readPrivateBytes,
                                     onExportPlayback = viewModel::exportPrivateForPlayback,
                                     onSetupPin = viewModel::setupVaultPin,
@@ -373,6 +426,7 @@ private fun GalleryContent(viewModel: GalleryViewModel, imageLoader: MediaImageL
                                             onClearSelection = viewModel::clearSelection,
                                             onSelectAll = viewModel::selectAll,
                                             onDeleteSelected = { requestDelete(state.selection.selected) },
+                                            onShareSelected = { shareSelectedMedia() },
                                             onCycleScale = viewModel::cycleTimelineScale,
                                             onZoomIn = viewModel::zoomInTimeline,
                                             onZoomOut = viewModel::zoomOutTimeline,
@@ -438,6 +492,7 @@ private fun GalleryContent(viewModel: GalleryViewModel, imageLoader: MediaImageL
                             onClose = viewModel::closeViewer,
                             onToggleFavorite = { viewModel.toggleFavorite(it.id) },
                             onDelete = { item -> requestDelete(setOf(item.id)) },
+                            onShare = { item -> launchShare(listOf(ShareTarget(item.contentUri, item.mimeType))) },
                             onLoadMore = {
                                 if (shown.origin == ViewerOrigin.PHOTOS) {
                                     viewModel.loadMorePhotos()

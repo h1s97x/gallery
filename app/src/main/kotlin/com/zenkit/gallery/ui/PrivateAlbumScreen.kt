@@ -107,6 +107,7 @@ fun PrivateAlbumScreen(
     onToggleSelectAll: () -> Unit,
     onClearEntrySelection: () -> Unit,
     onRestoreSelected: () -> Unit,
+    onShareEntries: (List<PrivateEntry>) -> Unit,
     onReadBytes: suspend (PrivateEntry) -> ByteArray?,
     onExportPlayback: suspend (PrivateEntry) -> File?,
     onSetupPin: (String) -> Boolean,
@@ -194,6 +195,7 @@ fun PrivateAlbumScreen(
                         exitSelection()
                     }
                 },
+                onShareSelected = { onShareEntries(selectedEntries) },
                 onOpen = { viewing = it },
                 onReadBytes = onReadBytes,
                 onOpenSettings = { showSettings = true },
@@ -208,6 +210,7 @@ fun PrivateAlbumScreen(
                 onClose = { viewing = null },
                 onRemove = { pendingRemove = shown },
                 onRestore = { pendingRestore = listOf(shown) },
+                onShare = { onShareEntries(listOf(shown)) },
             )
         }
     }
@@ -521,6 +524,7 @@ private fun PrivateAlbumContent(
     onToggleEntrySelect: (String) -> Unit,
     onToggleSelectAll: () -> Unit,
     onRestoreSelected: () -> Unit,
+    onShareSelected: () -> Unit,
     onOpen: (PrivateEntry) -> Unit,
     onReadBytes: suspend (PrivateEntry) -> ByteArray?,
     onOpenSettings: () -> Unit,
@@ -548,6 +552,14 @@ private fun PrivateAlbumContent(
                             onClick = onToggleSelectAll,
                             container = palette.accentSoft,
                             content = palette.onAccentSoft,
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        PillButton(
+                            text = "分享",
+                            onClick = onShareSelected,
+                            container = palette.accentSoft,
+                            content = palette.onAccentSoft,
+                            enabled = selectedEntries.isNotEmpty(),
                         )
                         Spacer(Modifier.width(8.dp))
                         PillButton(
@@ -816,6 +828,7 @@ private fun PrivateViewer(
     onClose: () -> Unit,
     onRemove: () -> Unit,
     onRestore: () -> Unit,
+    onShare: () -> Unit,
 ) {
     val palette = LocalGalleryPalette.current
     var playing by remember(entry.id) { mutableStateOf(false) }
@@ -917,6 +930,8 @@ private fun PrivateViewer(
                     fontSize = 11.sp,
                 )
             }
+            PrivateViewerTextButton(label = "分享", contentDescription = "分享私密文件", onClick = onShare)
+            Spacer(Modifier.width(6.dp))
             PrivateViewerTextButton(label = "移出", contentDescription = "移出到系统相册", onClick = onRestore)
             Spacer(Modifier.width(6.dp))
             PrivateViewerButton(GalleryIcons.Lock, "移除私密文件", onRemove, tint = Color(0xFFFF8A80))

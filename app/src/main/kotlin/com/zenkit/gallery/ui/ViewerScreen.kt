@@ -131,6 +131,7 @@ fun ViewerScreen(
     onClose: () -> Unit,
     onToggleFavorite: (MediaItem) -> Unit,
     onDelete: (MediaItem) -> Unit,
+    onShare: (MediaItem) -> Unit,
     onLoadMore: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -192,6 +193,7 @@ fun ViewerScreen(
                     onClose = onClose,
                     onToggleFavorite = { onToggleFavorite(current) },
                     onInfo = { infoItemId = current.id },
+                    onShare = { onShare(current) },
                     onDelete = { onDelete(current) },
                 )
             }
@@ -261,6 +263,7 @@ private fun BoxScope.ViewerTopBar(
     onClose: () -> Unit,
     onToggleFavorite: () -> Unit,
     onInfo: () -> Unit,
+    onShare: () -> Unit,
     onDelete: () -> Unit,
 ) {
     Row(
@@ -318,6 +321,8 @@ private fun BoxScope.ViewerTopBar(
             }
         }
         FavoriteActionButton(favorite = favorite, onToggle = onToggleFavorite)
+        Spacer(Modifier.width(2.dp))
+        ViewerActionButton(GalleryIcons.Share, "分享", onShare)
         Spacer(Modifier.width(2.dp))
         ViewerActionButton(GalleryIcons.Info, "详细信息", onInfo)
         Spacer(Modifier.width(2.dp))

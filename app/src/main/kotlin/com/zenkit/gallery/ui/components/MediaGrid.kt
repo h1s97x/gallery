@@ -52,6 +52,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import com.zenkit.gallery.domain.AdaptiveLayout
+import com.zenkit.gallery.domain.MediaClassifier
 import com.zenkit.gallery.domain.MediaItem
 import com.zenkit.gallery.domain.SelectionState
 import com.zenkit.gallery.domain.TimelineDay
@@ -147,7 +148,12 @@ fun MediaTile(
                 },
             )
             .semantics {
-                val type = if (item.isVideo) "视频" else "图片"
+                val type = when {
+                    item.isVideo -> "视频"
+                    MediaClassifier.isGif(item) -> "GIF 动图"
+                    MediaClassifier.isLivePhoto(item) -> "实况照片"
+                    else -> "图片"
+                }
                 val fav = if (favorite && !selectionMode) "，已收藏" else ""
                 contentDescription = "$type ${item.displayName}$fav"
                 if (selectionMode) {
@@ -198,6 +204,16 @@ fun MediaTile(
         if (item.isVideo) {
             VideoBadge(
                 durationMs = item.durationMs,
+                modifier = Modifier.align(Alignment.BottomEnd).padding(5.dp),
+            )
+        } else if (MediaClassifier.isGif(item)) {
+            TypeBadge(
+                text = "GIF",
+                modifier = Modifier.align(Alignment.BottomEnd).padding(5.dp),
+            )
+        } else if (MediaClassifier.isLivePhoto(item)) {
+            TypeBadge(
+                text = "实况",
                 modifier = Modifier.align(Alignment.BottomEnd).padding(5.dp),
             )
         }

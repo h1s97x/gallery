@@ -95,6 +95,21 @@ fun VideoBadge(durationMs: Long, modifier: Modifier = Modifier) {
     }
 }
 
+/** 类型角标：黑色半透明胶囊 + 短文字（GIF / 实况）。 */
+@Composable
+fun TypeBadge(text: String, modifier: Modifier = Modifier) {
+    Text(
+        text = text,
+        modifier = modifier
+            .background(Color(0x99000000), GalleryShapes.Badge)
+            .padding(horizontal = 6.dp, vertical = 2.5.dp),
+        color = Color.White,
+        fontSize = 10.sp,
+        fontWeight = FontWeight.Medium,
+        maxLines = 1,
+    )
+}
+
 /** 缩略图左上角的已收藏小爱心。 */
 @Composable
 fun FavoriteMark(modifier: Modifier = Modifier) {

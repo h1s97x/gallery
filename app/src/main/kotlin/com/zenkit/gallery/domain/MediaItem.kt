@@ -22,6 +22,10 @@ data class MediaItem(
     val dateTakenMs: Long = 0L,
     /** 是否为实况照片 / 动态照片（来自 MediaStore XMP 中的 MotionPhoto / MicroVideo 标记）。 */
     val isMotionPhoto: Boolean = false,
+    /** 动态照片内嵌视频起点距文件末尾的字节数；0 表示未解析到或未知。 */
+    val motionVideoOffset: Long = 0L,
+    /** 动态照片内嵌视频的显式长度；0 表示未知（以偏移量为准）。 */
+    val motionVideoLength: Long = 0L,
 ) {
     /** 时间线分组与排序使用的秒级时间：优先拍摄时间，缺失时回退到入库时间 date_added。 */
     val timelineSec: Long

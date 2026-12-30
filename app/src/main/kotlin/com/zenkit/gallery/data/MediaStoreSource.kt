@@ -16,6 +16,7 @@ import com.zenkit.gallery.domain.MediaItem
 import com.zenkit.gallery.domain.MediaPage
 import com.zenkit.gallery.domain.MediaQuery
 import com.zenkit.gallery.domain.MediaRepository
+import com.zenkit.gallery.domain.MotionPhotoParser
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -263,6 +264,8 @@ class MediaStoreSource(
             if (id <= 0L) continue
             val rawPath = cursor.stringAt(pathCol, "")
             val relativePath = if (sdkInt >= 29) rawPath else legacyRelativePath(rawPath)
+            val xmp = if (isVideo) "" else cursor.stringAt(xmpCol, "")
+            val motion = MotionPhotoParser.parse(xmp)
             items += MediaItem(
                 id = id,
                 isVideo = isVideo,
@@ -278,18 +281,12 @@ class MediaStoreSource(
                 bucketName = cursor.stringAt(bucketNameCol, ""),
                 relativePath = relativePath,
                 dateTakenMs = cursor.longAt(dateTakenCol, 0L),
-                isMotionPhoto = if (isVideo) false else looksLikeMotionPhoto(cursor.stringAt(xmpCol, "")),
+                isMotionPhoto = motion.isMotionPhoto,
+                motionVideoOffset = motion.videoOffsetFromEnd,
+                motionVideoLength = motion.videoLength,
             )
         }
         return items
-    }
-
-    /** Motion Photo / 实况照片在 XMP 中带有 GCamera:MicroVideo 或 MotionPhoto 标记。 */
-    private fun looksLikeMotionPhoto(xmp: String): Boolean {
-        if (xmp.isBlank()) return false
-        return xmp.contains("MotionPhoto", ignoreCase = true) ||
-            xmp.contains("MicroVideo", ignoreCase = true) ||
-            xmp.contains("GCamera", ignoreCase = true)
     }
 
     private fun legacyRelativePath(filePath: String): String {

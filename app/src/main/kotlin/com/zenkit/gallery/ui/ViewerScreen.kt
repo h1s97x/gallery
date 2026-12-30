@@ -3,11 +3,16 @@ package com.zenkit.gallery.ui
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
+import android.graphics.ImageDecoder
+import android.graphics.drawable.AnimatedImageDrawable
 import android.media.MediaPlayer
 import android.net.Uri
+import android.os.Build
 import android.provider.Settings
+import android.widget.ImageView
 import android.widget.VideoView
 import androidx.activity.compose.BackHandler
+import androidx.annotation.RequiresApi
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
@@ -102,9 +107,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.lerp
 import androidx.compose.ui.viewinterop.AndroidView
+import com.zenkit.gallery.data.MotionPhotoLoader
 import com.zenkit.gallery.domain.DateRangeFormatter
+import com.zenkit.gallery.domain.MediaClassifier
 import com.zenkit.gallery.domain.MediaFormatter
 import com.zenkit.gallery.domain.MediaItem
+import com.zenkit.gallery.domain.MotionPhotoInfo
+import com.zenkit.gallery.domain.MotionPhotoParser
 import com.zenkit.gallery.domain.PlaybackSpeed
 import com.zenkit.gallery.domain.TimelineScale
 import com.zenkit.gallery.domain.VideoDoubleTap
@@ -119,9 +128,12 @@ import com.zenkit.gallery.ui.components.rememberHaptics
 import com.zenkit.gallery.ui.theme.GalleryMotion
 import com.zenkit.gallery.ui.theme.GalleryShapes
 import com.zenkit.gallery.ui.theme.LocalGalleryPalette
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
 
 private const val MAX_SCALE = 5f
 private const val DOUBLE_TAP_SCALE = 2.5f
@@ -168,15 +180,26 @@ fun ViewerScreen(
         ) { page ->
             val item = items.getOrNull(page) ?: return@HorizontalPager
             val isActive = pagerState.currentPage == page
-            if (item.isVideo) {
-                VideoPage(
+            when {
+                item.isVideo -> VideoPage(
                     item = item,
                     active = isActive,
                     controlsVisible = controlsVisible,
                     onToggleControls = { controlsVisible = !controlsVisible },
                 )
-            } else {
-                ZoomableImagePage(
+                MediaClassifier.isLivePhoto(item) -> LivePhotoPage(
+                    item = item,
+                    active = isActive,
+                    controlsVisible = controlsVisible,
+                    onTap = { controlsVisible = !controlsVisible },
+                    onZoomChanged = { zoom -> if (isActive) zoomed = zoom },
+                )
+                MediaClassifier.isGif(item) && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P -> GifPage(
+                    item = item,
+                    active = isActive,
+                    onTap = { controlsVisible = !controlsVisible },
+                )
+                else -> ZoomableImagePage(
                     item = item,
                     active = isActive,
                     onTap = { controlsVisible = !controlsVisible },
@@ -505,6 +528,225 @@ private fun FavoriteActionButton(favorite: Boolean, onToggle: () -> Unit) {
                     contentDescription = if (fav) "取消收藏" else "收藏",
                     modifier = Modifier.size(21.dp),
                     tint = if (fav) Color(0xFFFF5A7A) else Color.White,
+                )
+            }
+        }
+    }
+}
+
+/** GIF 动图页：API 28+ 用 AnimatedImageDrawable 循环播放，切页或隐藏时暂停；解码失败回退静态图页。 */
+@RequiresApi(Build.VERSION_CODES.P)
+@Composable
+private fun GifPage(
+    item: MediaItem,
+    active: Boolean,
+    onTap: () -> Unit,
+) {
+    val context = LocalContext.current
+    var failed by remember(item.id) { mutableStateOf(false) }
+    val holder = remember(item.id) { mutableStateOf<AnimatedImageDrawable?>(null) }
+    val activeState = rememberUpdatedState(active)
+    if (failed) {
+        ZoomableImagePage(
+            item = item,
+            active = active,
+            onTap = onTap,
+            onZoomChanged = {},
+        )
+        return
+    }
+    AndroidView(
+        factory = { ctx ->
+            ImageView(ctx).apply {
+                scaleType = ImageView.ScaleType.FIT_CENTER
+                contentDescription = item.displayName
+                val drawable = runCatching {
+                    val source = ImageDecoder.createSource(ctx.contentResolver, Uri.parse(item.contentUri))
+                    ImageDecoder.decodeDrawable(source) { decoder, _, _ ->
+                        decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                    }
+                }.getOrNull()
+                if (drawable == null) {
+                    post { failed = true }
+                } else {
+                    if (drawable is AnimatedImageDrawable) {
+                        drawable.repeatCount = AnimatedImageDrawable.REPEAT_INFINITE
+                        holder.value = drawable
+                        if (activeState.value) drawable.start() else drawable.stop()
+                    }
+                    setImageDrawable(drawable)
+                }
+            }
+        },
+        update = {
+            val drawable = holder.value
+            if (drawable != null) {
+                if (active) drawable.start() else drawable.stop()
+            }
+        },
+        modifier = Modifier
+            .fillMaxSize()
+            .pointerInput(item.id) {
+                detectTapGestures(onTap = { onTap() })
+            },
+    )
+    DisposableEffect(item.id) {
+        onDispose {
+            holder.value?.stop()
+            holder.value = null
+        }
+    }
+}
+
+/** 动态照片页：静态图可缩放，点击「播放实况」按需提取嵌入视频并循环播放。 */
+@Composable
+private fun LivePhotoPage(
+    item: MediaItem,
+    active: Boolean,
+    controlsVisible: Boolean,
+    onTap: () -> Unit,
+    onZoomChanged: (Boolean) -> Unit,
+) {
+    val context = LocalContext.current
+    val haptics = rememberHaptics()
+    val scope = rememberCoroutineScope()
+    val activeState = rememberUpdatedState(active)
+    val playable = remember(item.id, item.sizeBytes, item.motionVideoOffset, item.motionVideoLength) {
+        MotionPhotoParser.videoRange(
+            item.sizeBytes,
+            MotionPhotoInfo(
+                isMotionPhoto = true,
+                videoOffsetFromEnd = item.motionVideoOffset,
+                videoLength = item.motionVideoLength,
+            ),
+        ) != null
+    }
+    var extracting by remember(item.id) { mutableStateOf(false) }
+    var failed by remember(item.id) { mutableStateOf(false) }
+    var playing by remember(item.id) { mutableStateOf(false) }
+    var videoFile by remember(item.id) { mutableStateOf<File?>(null) }
+    var videoView by remember(item.id) { mutableStateOf<VideoView?>(null) }
+
+    DisposableEffect(item.id) {
+        onDispose { videoView?.stopPlayback() }
+    }
+    LaunchedEffect(active) {
+        if (!active) playing = false
+    }
+    LaunchedEffect(playing) {
+        if (!playing) {
+            videoView?.stopPlayback()
+            videoView = null
+        }
+    }
+    Box(modifier = Modifier.fillMaxSize()) {
+        ZoomableImagePage(
+            item = item,
+            active = active,
+            onTap = onTap,
+            onZoomChanged = onZoomChanged,
+        )
+        if (playing && videoFile != null) {
+            AndroidView(
+                factory = { ctx ->
+                    VideoView(ctx).apply {
+                        setOnPreparedListener { mp ->
+                            mp.isLooping = true
+                            mp.setVolume(1f, 1f)
+                            if (activeState.value) start()
+                        }
+                        setOnErrorListener { _, _, _ ->
+                            playing = false
+                            failed = true
+                            true
+                        }
+                        setVideoPath(videoFile?.absolutePath.orEmpty())
+                        videoView = this
+                    }
+                },
+                modifier = Modifier.fillMaxSize(),
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .pointerInput(item.id) { detectTapGestures(onTap = { onTap() }) },
+            )
+        }
+        if (controlsVisible && !playing) {
+            val canPlay = playable && !failed
+            val label = when {
+                extracting -> "正在准备实况…"
+                canPlay -> "播放实况"
+                else -> "无法播放实况"
+            }
+            Row(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 108.dp)
+                    .clip(GalleryShapes.Pill)
+                    .background(Color(0xCC1C1C1E))
+                    .clickable(enabled = playable && !extracting) {
+                        haptics.tick()
+                        if (failed) failed = false
+                        extracting = true
+                        scope.launch {
+                            val file = withContext(Dispatchers.IO) {
+                                MotionPhotoLoader.ensureVideoFile(context, item)
+                            }
+                            extracting = false
+                            if (file == null) {
+                                failed = true
+                            } else if (activeState.value) {
+                                videoFile = file
+                                playing = true
+                            }
+                        }
+                    }
+                    .padding(horizontal = 16.dp, vertical = 9.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    imageVector = if (canPlay) GalleryIcons.Play else GalleryIcons.Info,
+                    contentDescription = null,
+                    modifier = Modifier.size(14.dp),
+                    tint = if (canPlay) Color.White else Color.White.copy(alpha = 0.6f),
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = label,
+                    color = if (canPlay) Color.White else Color.White.copy(alpha = 0.65f),
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                )
+            }
+        } else if (controlsVisible && playing) {
+            Row(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 108.dp)
+                    .clip(GalleryShapes.Pill)
+                    .background(Color(0xCC1C1C1E))
+                    .clickable {
+                        haptics.tick()
+                        playing = false
+                    }
+                    .padding(horizontal = 16.dp, vertical = 9.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    imageVector = GalleryIcons.Pause,
+                    contentDescription = null,
+                    modifier = Modifier.size(14.dp),
+                    tint = Color.White,
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = "停止实况",
+                    color = Color.White,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
                 )
             }
         }
@@ -1237,6 +1479,17 @@ private fun MediaInfoSheet(
     val rows = buildList {
         add("文件名" to item.displayName.ifBlank { "未知" })
         add("类型" to infoTypeText(item))
+        if (MediaClassifier.isLivePhoto(item)) {
+            val playable = MotionPhotoParser.videoRange(
+                item.sizeBytes,
+                MotionPhotoInfo(
+                    isMotionPhoto = true,
+                    videoOffsetFromEnd = item.motionVideoOffset,
+                    videoLength = item.motionVideoLength,
+                ),
+            ) != null
+            add("动态照片" to if (playable) "含嵌入视频（可播放实况）" else "含动态照片标记（缺少视频偏移信息）")
+        }
         add("尺寸" to infoDimensionsText(item))
         if (item.isVideo) add("时长" to MediaFormatter.formatDuration(item.durationMs))
         add("大小" to MediaFormatter.formatSize(item.sizeBytes))
@@ -1307,7 +1560,13 @@ private fun MediaInfoSheet(
 }
 
 private fun infoTypeText(item: MediaItem): String {
-    val base = if (item.isVideo) "视频" else "图片"
+    val base = when {
+        item.isVideo -> "视频"
+        MediaClassifier.isGif(item) -> "GIF 动图"
+        MediaClassifier.isLivePhoto(item) -> "实况照片"
+        MediaClassifier.isPanorama(item) -> "全景照片"
+        else -> "图片"
+    }
     val mime = item.mimeType.takeIf { it.isNotBlank() && !it.endsWith("/*") }
     return if (mime != null) "$base · $mime" else base
 }

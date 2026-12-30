@@ -4,6 +4,24 @@ All notable changes to 相册 will be documented in this file.
 
 The format is based on Keep a Changelog.
 
+## [0.0.3] - 2026-12-31
+
+本版本落地竞品调研第一批 P0：私密图集密码锁与密钥安全存储、系统分享入口、最近删除补齐；版本号由 0.0.2 升至 0.0.3（`VERSION_CODE=3`）。
+
+### Added
+
+- 私密图集锁：首次进入设置 4–8 位数字密码，PBKDF2-HMAC-SHA256 加盐哈希（6 万次迭代、常数时间比较）；连续 5 次错误锁定 30 秒；支持系统指纹 / 面容解锁（`androidx.biometric`，`MainActivity` 改为 `FragmentActivity`）；进入私密图集与退到后台自动上锁并清理解密缓存；私密页面启用 `FLAG_SECURE` 禁止截屏与最近任务预览；可隐藏「更多项目」里的私密图集入口，长按「更多项目」标题仍可进入。
+- 私密图集主密钥改由 Android Keystore 中不可导出的 AES-GCM 密钥包装保存（密文 + IV 存于应用私有 SharedPreferences），旧版 `vault_key` 明文密钥自动迁移并删除；已有密文无法解开时保留原密文并报错，不重新生成密钥。
+- 系统分享：照片页、相册详情与查看器支持单张 / 多选分享；私密图集查看器与多选支持分享私密内容，先解密到应用私有缓存 `cache/private_share/`，经 `FileProvider`（`${applicationId}.fileprovider`）临时只读授权；单张使用 `ACTION_SEND`，多张使用 `ACTION_SEND_MULTIPLE`，混合类型使用 `*/*`；分享返回约 120 秒后与下次启动时清理临时文件。
+- 最近删除补齐：记录并恢复原相对目录（API 29+ 优先原目录，路径非法 / 超长 / 旧系统回退 `Pictures/GalleryRestore` 或 `Movies/GalleryRestore`）；尽量还原拍摄 / 添加 / 修改时间；列表显示剩余天数与删除时间；支持多选全选 / 取消全选、批量恢复与批量永久删除；重名文件自动追加序号；启动时与打开列表时清理超过 30 天的副本。
+- 新增纯 JVM 单测：`VaultLockTest`（含密码哈希、锁定策略与密钥包装相关用例）、`ShareIntentBuilderTest`、`TrashPolicyTest`，并补充 `GalleryViewModelRedesignTest` 的私密锁、分享与最近删除多选用例；JVM 单测共 198 个。
+
+### Changed
+
+- `MainActivity` 继承 `FragmentActivity` 以接入 `BiometricPrompt`；新增 `androidx.biometric:biometric:1.1.0` 与 `androidx.core:core-ktx:1.18.0` 依赖，仍未申请 `INTERNET` 权限。
+- 删除前快照与恢复流程补充原始目录与时间字段；最近删除恢复不再固定写入 `GalleryRestore` 目录。
+- 私密图集 `clearCache()` 不再清理 `private_share/`，避免退后台自动上锁破坏正在进行中的系统分享。
+
 ## [0.0.2] - 2026-12-30
 
 本版本包含时间轴视图、图集页、查看器胶囊、最近删除、清理建议、私密图集与地点改版，以及夜间自驱补充的边界修复、166 项 JVM 单测与真机 / 模拟器验收文档；版本号由 0.0.1 升至 0.0.2（`VERSION_CODE=2`）。

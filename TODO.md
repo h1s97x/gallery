@@ -2,6 +2,20 @@
 
 > 记录尚未完成、被降级或明确不做的事项；已实现的功能见 `README.md`，变更见 `CHANGELOG.md`。
 
+## 0.0.3（私密图集锁 / 分享 / 最近删除补齐）
+
+- **已完成（竞品调研第一批 P0，已独立提交）**：
+  - P0-1 私密图集真正上锁：4–8 位数字密码（PBKDF2-HMAC-SHA256 加盐哈希、常数时间比较、5 次失败锁定 30 秒）、指纹 / 面容解锁、进入与退后台自动上锁、私密页面 `FLAG_SECURE`、主密钥 Android Keystore AES-GCM 包装与旧明文密钥迁移（解不开时保留原密文）、隐藏入口（长按「更多项目」进入）。
+  - P0-2 分享与发送：照片页 / 相册详情 / 查看器 / 私密图集单张与多选分享，单张 `ACTION_SEND`、多张 `ACTION_SEND_MULTIPLE`，私密文件经 `FileProvider` 只读授权临时解密，返回 120 秒后与启动时清理。
+  - P0-3 最近删除补齐：恢复优先原相对目录（失败 / 非法路径 / API < 29 回退 `GalleryRestore`）、尽力还原原始时间、列表显示剩余天数、多选批量恢复 / 删除、重名自动追加序号、启动与打开时清理过期副本。
+- **静态验证**：JVM 单测 198 个全过（29 个测试类），`testDebugUnitTest`、`assembleDebug`、`ktlintCheck` 通过；版本号 `0.0.3`（`VERSION_CODE=3`），未申请 `INTERNET` 权限，未引入第三方 SDK。
+- **真机 / 模拟器待验收（0.0.3 新增项，均未上机）**：
+  - 私密图集锁：首次设置密码与确认、错误密码计数与 30 秒锁定、指纹 / 面容弹窗解锁、退后台再回来自动上锁、「隐藏入口」与长按「更多项目」进入、私密页面截屏 / 最近任务预览被拦截（`FLAG_SECURE`）。
+  - 密钥安全：旧版明文 `vault_key` 升级迁移后旧键被删除、Keystore 包装密钥解不开时保留密文并提示失败、重启 / 杀进程后仍能正常解密旧条目。
+  - 分享：照片页 / 相册详情 / 查看器 / 私密图集多选分享入口与取消；单张与多张、图片 / 视频 / 混合类型发送到系统分享目标；私密分享需解密后目标应用可读取；分享返回约 120 秒后 `cache/private_share/` 清理。
+  - 最近删除：恢复回到原相册目录（API 29+）与旧系统 / 非法路径回退；拍摄 / 添加 / 修改时间尽量保留；列表剩余天数与删除时间；多选全选 / 取消全选、批量恢复 / 批量删除确认；重名自动追加 `(1)`、`(2)`；启动时过期清理。
+  - 私密图集仍缺真机验证：指纹 / 面容与密码双通道、隐藏入口长按交互、分享面板在国产 ROM 上的授权行为。
+
 ## 本轮改版（时间轴 / 图集 / 查看器 / 私密图集 / 清理建议 / 最近删除 / 地点）
 
 - **静态验证**：JVM 单测 166 个全过（26 个测试类，新增 `TimelineBucketsTest`、`DateRangeFormatterTest`、`GalleryUiStateTest`、`GalleryViewModelRedesignTest`、`PrivateCryptoTest`、`RestoreNamingTest`，并补充 `TimelineScaleTest`、`CleanupAdvisorTest`、`LocationGrouperTest`、`MediaClassifierTest`、`PinnedAlbumTest`），`assembleDebug` 成功；版本号 `0.0.2`（`VERSION_CODE=2`），未申请 `INTERNET` 权限，未引入第三方 SDK。
@@ -58,4 +72,4 @@
 - **视频**：基于系统 `VideoView` + 捕获的 `MediaPlayer`，已支持播放 / 暂停、拖动进度、0.5×–2.0× 倍速、静音切换与循环播放（新增项仅 JVM 单测与构建覆盖，未实测）；没有音量手势调节；不支持自动循环以外的播放列表能力，无视频缩略图帧抽取以外的编辑能力。
 - **相册管理**：未实现相册重命名 / 新建相册 / 移动 / 复制、回收站。
 - **界面**：仅简体中文；未做桌面小组件；平板 / 折叠屏自适应列数与桌面长按快捷方式已实现但未在大屏设备 / 桌面验证；无障碍语义已补充但 TalkBack 逐项朗读未测。
-- **工程与发布**：无 release / AAB 构建与签名配置；仓库已配置 `origin`（CNB，Private），本地 `main` 已推送；CI 未配置。
+- **工程与发布**：无 release / AAB 构建与签名配置；仓库已配置 `origin`（CNB，Private），本地 `main` 已推送；CNB 流水线 `build-and-test` 与 `sync-to-github` 已配置。

@@ -4,6 +4,23 @@ All notable changes to 相册 will be documented in this file.
 
 The format is based on Keep a Changelog.
 
+## [0.0.5] - 2026-12-31
+
+本版本落地竞品调研剩余可纯代码推进的 P1 项：相册重命名 / 新建 / 移动、时间线本地搜索与日期快速定位、GIF 与动态照片支持；版本号由 0.0.4 升至 0.0.5（`VERSION_CODE=5`）。
+
+### Added
+
+- 相册管理与写入确认：新增纯逻辑 `AlbumEditPolicy`（名称校验：1–40 字、禁止路径分隔符等非法字符；目标相对路径计算：重命名保留顶层目录，移动落到 `Pictures/<相册>/` 或 `Movies/<相册>/`；应用内占位空相册 id 与合并去重逻辑）与 `AlbumWriteResult`（成功 / 需系统确认 / 不支持 / 失败）；`MediaStoreSource` 在 Android 11+ 通过 `MediaStore.createWriteRequest` 系统确认后更新 `RELATIVE_PATH`，Android 10 及以下返回不支持提示；`SettingsStore` 持久化应用内新建的空相册占位并在同名真实相册出现后自动隐藏；相册页标题栏「+」新建、长按相册 / 相册详情编辑按钮重命名、照片页与相册详情多选顶栏文件夹按钮移动所选到指定相册；`GalleryViewModel` 增加待确认写入队列与确认结果处理。
+- 本地搜索与日期定位：新增纯逻辑 `MediaSearch`（多关键词 AND 匹配文件名、相册显示名、目录名、相对路径、MIME、类型关键词（视频 / 图片 / GIF / 动图 / 实况照片 / 动态照片 / 全景）与日期写法 `yyyy年M月d日`、`yyyy-MM-dd`、`yyyy/M/d`、`M月d日`）与 `DateJumpIndex`（年 / 月 / 日索引与项数统计、日视图网格含日期头时的跳转下标计算）；照片页标题栏新增搜索按钮展开搜索框，搜索作用于日 / 月 / 年三档视图并显示「搜索到 N 项」，无结果时展示专用空状态；新增日历按钮打开「按日期定位」弹窗，按年 / 月选择并在日期列表点选后切回日视图滚动到对应分组；切换搜索自动清空选择并回到顶部。
+- GIF 与动态照片：新增 `MotionPhotoParser`（解析 XMP 中 `MotionPhoto` / `MicroVideo` 标记、`MicroVideoOffset` / `MotionPhotoOffset` 偏移、`Container:Directory` 中 `video/mp4` 的 `Item:Length`、呈现时间戳，并按文件大小计算合法嵌入区间）与 `MotionPhotoExtractor`（流式跳过并只截取嵌入视频字节，支持 skip 返回 0 的输入流）；`MediaItem` 增加 `motionVideoOffset` / `motionVideoLength`，`MediaStoreSource` 改为解析 XMP 填充；新增 `MotionPhotoLoader` 按需把嵌入 MP4 提取到应用私有缓存；查看器 GIF 页在 API 28+ 用 `ImageDecoder` + `AnimatedImageDrawable` 循环播放并在切页 / 隐藏时暂停，解码失败或 Android 8 回退静态图；动态照片页在可缩放静态图上新增「播放实况」按钮，提取后用 `VideoView` 循环带声音播放，缺少偏移信息时显示「无法播放实况」；媒体网格新增「GIF」「实况」角标，无障碍描述与信息页类型（GIF 动图 / 实况照片 / 全景照片）及动态照片可播放状态同步更新。
+- 新增纯 JVM 单测：`AlbumEditPolicyTest`、`AlbumEditViewModelTest`、`MediaSearchTest`、`DateJumpIndexTest`、`SearchViewModelTest`、`MotionPhotoParserTest`、`MotionPhotoExtractorTest`；JVM 单测共 247 个（38 个测试类）。
+
+### Changed
+
+- 照片页副标题与空状态适配搜索；日视图在搜索 / 定位时基于已加载全量数据分组与滚动；相册列表合并应用内占位空相册并支持长按重命名。
+- 未新增权限与第三方依赖，仍未申请 `INTERNET` 权限；相册写入仅使用系统 `createWriteRequest` 确认流程，不申请广泛存储写权限。
+- README 与 TODO 同步 0.0.5 功能、已知限制与真机待验证项。
+
 ## [0.0.4] - 2026-12-31
 
 本版本落地竞品调研第二批 P1 项：视频查看器手势增强、清理建议内容级去重与相似照片聚类；版本号由 0.0.3 升至 0.0.4（`VERSION_CODE=4`）。

@@ -1,7 +1,11 @@
 package com.zenkit.gallery.ui
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import android.media.MediaPlayer
 import android.net.Uri
+import android.provider.Settings
 import android.widget.VideoView
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
@@ -26,6 +30,7 @@ import androidx.compose.foundation.gestures.calculateCentroid
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -84,6 +89,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -101,6 +107,9 @@ import com.zenkit.gallery.domain.MediaFormatter
 import com.zenkit.gallery.domain.MediaItem
 import com.zenkit.gallery.domain.PlaybackSpeed
 import com.zenkit.gallery.domain.TimelineScale
+import com.zenkit.gallery.domain.VideoDoubleTap
+import com.zenkit.gallery.domain.VideoGestureMath
+import com.zenkit.gallery.domain.VideoVerticalTarget
 import com.zenkit.gallery.ui.components.GalleryIcons
 import com.zenkit.gallery.ui.components.InfoRow
 import com.zenkit.gallery.ui.components.LocalImageLoader
@@ -724,11 +733,29 @@ private fun VideoPage(
     var speed by remember(item.id) { mutableStateOf(PlaybackSpeed.DEFAULT) }
     var muted by remember(item.id) { mutableStateOf(false) }
     var looping by remember(item.id) { mutableStateOf(false) }
+    val context = LocalContext.current
+    val activity = remember(context) { context.findActivity() }
+    val scope = rememberCoroutineScope()
+    var brightness by remember(item.id) { mutableFloatStateOf(initialScreenBrightness(context)) }
+    var volume by remember(item.id) { mutableFloatStateOf(1f) }
+    var feedback by remember(item.id) { mutableStateOf<String?>(null) }
+    var feedbackJob by remember(item.id) { mutableStateOf<Job?>(null) }
     val activeState = rememberUpdatedState(active)
+    val originalBrightness = remember(item.id) { activity?.window?.attributes?.screenBrightness }
+    fun showFeedback(text: String) {
+        feedback = text
+        feedbackJob?.cancel()
+        feedbackJob = scope.launch {
+            delay(900)
+            if (feedback == text) feedback = null
+        }
+    }
 
     DisposableEffect(item.id) {
         onDispose {
             videoView?.stopPlayback()
+            feedbackJob?.cancel()
+            restoreWindowBrightness(activity, originalBrightness)
         }
     }
 
@@ -800,8 +827,8 @@ private fun VideoPage(
                             prepared = true
                             durationMs = mp.duration.toLong().coerceAtLeast(0L)
                             mp.isLooping = false
-                            val volume = if (muted) 0f else 1f
-                            mp.setVolume(volume, volume)
+                            val level = if (muted) 0f else volume
+                            mp.setVolume(level, level)
                             if (activeState.value) {
                                 mp.applySpeed(speed)
                                 start()
@@ -831,14 +858,94 @@ private fun VideoPage(
                 },
                 modifier = Modifier.fillMaxSize(),
             )
-            // 点击切换控件显隐（仅消费点击，不拦截横滑）
+            // 单击切换控件显隐；双击左右快退 / 快进 10 秒；左半屏上下滑调亮度、右半屏调音量
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .pointerInput(item.id) {
-                        detectTapGestures(onTap = { onToggleControls() })
+                    .pointerInput(item.id, prepared) {
+                        detectTapGestures(
+                            onTap = { onToggleControls() },
+                            onDoubleTap = { offset ->
+                                if (!prepared) {
+                                    onToggleControls()
+                                } else {
+                                    when (VideoGestureMath.doubleTap(offset.x, size.width.toFloat())) {
+                                        VideoDoubleTap.SEEK_BACK -> {
+                                            val view = videoView
+                                            if (view != null) {
+                                                val current = view.currentPosition.toLong()
+                                                val target = VideoGestureMath.seekTarget(current, durationMs, false)
+                                                view.seekTo(target.toInt())
+                                                positionMs = target
+                                                haptics.tick()
+                                                showFeedback("快退 10 秒")
+                                            }
+                                        }
+                                        VideoDoubleTap.SEEK_FORWARD -> {
+                                            val view = videoView
+                                            if (view != null) {
+                                                val current = view.currentPosition.toLong()
+                                                val target = VideoGestureMath.seekTarget(current, durationMs, true)
+                                                view.seekTo(target.toInt())
+                                                positionMs = target
+                                                haptics.tick()
+                                                showFeedback("快进 10 秒")
+                                            }
+                                        }
+                                        VideoDoubleTap.NONE -> onToggleControls()
+                                    }
+                                }
+                            },
+                        )
+                    }
+                    .pointerInput(item.id, prepared) {
+                        if (!prepared) return@pointerInput
+                        var target = VideoVerticalTarget.BRIGHTNESS
+                        var startValue = 0f
+                        var accumulated = 0f
+                        detectVerticalDragGestures(
+                            onDragStart = { offset ->
+                                target = VideoGestureMath.verticalTarget(offset.x, size.width.toFloat())
+                                startValue = if (target == VideoVerticalTarget.BRIGHTNESS) brightness else volume
+                                accumulated = 0f
+                            },
+                            onVerticalDrag = { change, dragAmount ->
+                                change.consume()
+                                accumulated += dragAmount
+                                val height = size.height.toFloat()
+                                if (target == VideoVerticalTarget.BRIGHTNESS) {
+                                    val next = VideoGestureMath.adjustBrightness(startValue, accumulated, height)
+                                    brightness = next
+                                    applyWindowBrightness(activity, next)
+                                    showFeedback("亮度 ${(next * 100).toInt()}%")
+                                } else {
+                                    val next = VideoGestureMath.adjustVolume(startValue, accumulated, height)
+                                    volume = next
+                                    muted = next <= 0f
+                                    mediaPlayer?.setVolume(next, next)
+                                    showFeedback("音量 ${(next * 100).toInt()}%")
+                                }
+                            },
+                        )
                     },
             )
+            feedback?.let { text ->
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .clip(GalleryShapes.Pill)
+                        .background(Color(0xB3000000))
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = text,
+                        color = Color.White,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Medium,
+                    )
+                }
+            }
             val showControls = controlsVisible || !playing
             // 控件容器常驻组合，退出时才看得到淡出 / 下滑动画；未就绪时只显示加载指示
             if (showControls && !prepared) {
@@ -923,8 +1030,8 @@ private fun VideoPage(
                         haptics.tick()
                         muted = !muted
                         if (prepared) {
-                            val volume = if (muted) 0f else 1f
-                            mediaPlayer?.setVolume(volume, volume)
+                            val level = if (muted) 0f else volume
+                            mediaPlayer?.setVolume(level, level)
                         }
                     },
                     onToggleLoop = {
@@ -934,6 +1041,46 @@ private fun VideoPage(
                 )
             }
         }
+    }
+}
+
+/** 从 Compose 的 Context 向上查找宿主 Activity，用于调节窗口亮度。 */
+private fun Context.findActivity(): Activity? {
+    var current: Context? = this
+    while (current is ContextWrapper) {
+        if (current is Activity) return current
+        current = current.baseContext
+    }
+    return current as? Activity
+}
+
+private fun initialScreenBrightness(context: Context): Float {
+    val windowValue = context.findActivity()?.window?.attributes?.screenBrightness ?: -1f
+    if (windowValue >= 0f) {
+        return windowValue.coerceIn(VideoGestureMath.MIN_BRIGHTNESS, VideoGestureMath.MAX_BRIGHTNESS)
+    }
+    val system = runCatching {
+        Settings.System.getInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS, 128)
+    }.getOrDefault(128)
+    return (system / 255f).coerceIn(VideoGestureMath.MIN_BRIGHTNESS, VideoGestureMath.MAX_BRIGHTNESS)
+}
+
+private fun applyWindowBrightness(activity: Activity?, value: Float) {
+    val window = activity?.window ?: return
+    runCatching {
+        val attrs = window.attributes
+        attrs.screenBrightness = value
+        window.attributes = attrs
+    }
+}
+
+private fun restoreWindowBrightness(activity: Activity?, original: Float?) {
+    val window = activity?.window ?: return
+    if (original == null) return
+    runCatching {
+        val attrs = window.attributes
+        attrs.screenBrightness = original
+        window.attributes = attrs
     }
 }
 

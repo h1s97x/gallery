@@ -4,6 +4,22 @@ All notable changes to 相册 will be documented in this file.
 
 The format is based on Keep a Changelog.
 
+## [0.0.4] - 2026-12-31
+
+本版本落地竞品调研第二批 P1 项：视频查看器手势增强、清理建议内容级去重与相似照片聚类；版本号由 0.0.3 升至 0.0.4（`VERSION_CODE=4`）。
+
+### Added
+
+- 视频查看器手势：新增纯逻辑 `VideoGestureMath`（双击分区、±10 秒进度夹取、竖滑目标分区与亮度 / 音量调整量）；视频页双击左侧 / 右侧 1/3 快退 / 快进 10 秒，左半竖滑调节当前窗口亮度（退出查看器恢复原亮度，不改系统设置），右半竖滑调节播放器音量并同步静音状态；操作时居中显示亮度 / 音量百分比浮层并在约 900ms 后自动隐藏，配合轻触感反馈。
+- 清理建议内容级去重：新增 `MediaFingerprint` / `MediaFingerprintProvider` 与 `MediaFingerprintScanner`，仅对同大小候选（至少两项）读取流计算 SHA-256；`CleanupAdvisor` 在提供指纹时按同大小 + 相同 SHA-256 判定重复，未提供指纹时保持旧的元数据兜底分组，缺指纹的条目跳过而不误判。
+- 相似照片聚类：新增 `ImageSimilarity.dHashFromArgb`（区域平均灰度缩到 9×8 计算 64 位 dHash）与汉明距离阈值（默认 10）；`MediaFingerprintScanner` 对非视频图片按缩小尺寸解码计算感知哈希并内存缓存；`CleanupAdvisor` 用并查集聚类，排除精确重复项与视频，每组默认保留分辨率最高项（并列时取较新、较大者）；清理建议「重复项」页合并展示精确重复组与相似照片组，支持同样的全选 / 多选删除，删除后同步重算并清理已删指纹。
+- 新增纯 JVM 单测：`VideoGestureMathTest`、`ImageSimilarityTest`，扩展 `CleanupAdvisorTest`（SHA-256 精确分组、缺指纹跳过、相似聚类保留最高分辨率、排除精确重复、阈值与传递聚类）与 `GalleryViewModelRedesignTest`（加载指纹、隐藏私密项、失败回退与删除后清理）；JVM 单测共 214 个。
+
+### Changed
+
+- 清理建议加载文案与空状态说明同步为内容去重 / 相似照片口径；重复项页签计数与副标题合计包含可删的相似照片。
+- 未新增权限与第三方依赖，仍未申请 `INTERNET` 权限。
+
 ## [0.0.3] - 2026-12-31
 
 本版本落地竞品调研第一批 P0：私密图集密码锁与密钥安全存储、系统分享入口、最近删除补齐；版本号由 0.0.2 升至 0.0.3（`VERSION_CODE=3`）。

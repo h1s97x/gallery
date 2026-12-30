@@ -259,6 +259,18 @@ class GalleryViewModel(
         _state.update { it.copy(showDateHeaders = !it.showDateHeaders) }
     }
 
+    // ---------- 时间线本地搜索 ----------
+
+    /** 更新搜索关键字；关键字变化时退出多选，避免跨结果集误操作。 */
+    fun setSearchQuery(query: String) {
+        if (_state.value.searchQuery == query) return
+        _state.update { it.copy(searchQuery = query, selection = it.selection.clear()) }
+    }
+
+    fun clearSearch() {
+        setSearchQuery("")
+    }
+
     /** 右上角菜单「选择」：未选中任何项时进入多选模式。 */
     fun enterSelection() {
         if (_state.value.selection.active) return

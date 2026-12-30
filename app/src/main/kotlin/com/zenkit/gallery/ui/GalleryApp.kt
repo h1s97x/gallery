@@ -469,6 +469,8 @@ private fun GalleryContent(viewModel: GalleryViewModel, imageLoader: MediaImageL
                                             onToggleImmersive = viewModel::toggleImmersive,
                                             onToggleDateHeaders = viewModel::toggleDateHeaders,
                                             onEnterSelection = viewModel::enterSelection,
+                                            onSearchQuery = viewModel::setSearchQuery,
+                                            onClearSearch = viewModel::clearSearch,
                                             onOpenBucket = { name, items -> viewModel.openVirtualAlbum(name, items) },
                                             partialAccess = partialAccess,
                                             onManageAccess = { permissionLauncher.launch(permissions) },

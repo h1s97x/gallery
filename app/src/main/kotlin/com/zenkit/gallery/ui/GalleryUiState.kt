@@ -101,6 +101,8 @@ data class GalleryUiState(
     val customAlbums: List<String> = emptyList(),
     /** 等待界面层弹出系统写入授权弹窗的操作。 */
     val pendingWriteConsent: WriteConsent? = null,
+    /** 时间线本地搜索关键字（文件名 / 相册 / 日期 / 类型）。 */
+    val searchQuery: String = "",
 ) {
     /** 过滤掉已加入私密图集后隐藏的条目。 */
     val visibleAllItems: List<MediaItem>

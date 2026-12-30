@@ -42,7 +42,9 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
@@ -53,6 +55,7 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -72,10 +75,12 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.zenkit.gallery.domain.DateJumpIndex
 import com.zenkit.gallery.domain.DateRangeFormatter
 import com.zenkit.gallery.domain.GridColumns
 import com.zenkit.gallery.domain.MediaFilter
 import com.zenkit.gallery.domain.MediaItem
+import com.zenkit.gallery.domain.MediaSearch
 import com.zenkit.gallery.domain.TimelineBuckets
 import com.zenkit.gallery.domain.TimelineGrouper
 import com.zenkit.gallery.domain.TimelineMonth
@@ -122,6 +127,8 @@ fun PhotosScreen(
     onToggleImmersive: () -> Unit,
     onToggleDateHeaders: () -> Unit,
     onEnterSelection: () -> Unit,
+    onSearchQuery: (String) -> Unit,
+    onClearSearch: () -> Unit,
     onOpenBucket: (String, List<MediaItem>) -> Unit,
     partialAccess: Boolean,
     onManageAccess: () -> Unit,
@@ -131,27 +138,10 @@ fun PhotosScreen(
     val selectable = state.visiblePhotos
     val allSelected = selectable.isNotEmpty() && state.selection.selected.containsAll(selectable.map { it.id })
     var menuOpen by remember { mutableStateOf(false) }
-
-    val phase = when {
-        !state.photos.loaded && state.photosLoading -> PhotosPhase.LOADING
-        state.photos.loaded && selectable.isEmpty() -> PhotosPhase.EMPTY
-        else -> PhotosPhase.CONTENT
-    }
-    // 筛选切换 / 首次加载完成时，内容区轻微淡入上浮
-    val contentAlpha = remember { Animatable(1f) }
-    val contentShift = remember { Animatable(0f) }
-    LaunchedEffect(state.filter, phase) {
-        contentAlpha.snapTo(0f)
-        contentShift.snapTo(1f)
-        launch { contentAlpha.animateTo(1f, GalleryMotion.mediumTween()) }
-        contentShift.animateTo(0f, GalleryMotion.enterTween())
-    }
-    // 切换筛选回到顶部
-    LaunchedEffect(state.filter) {
-        if (gridState.firstVisibleItemIndex > 0 || gridState.firstVisibleItemScrollOffset > 0) {
-            runCatching { gridState.scrollToItem(0) }
-        }
-    }
+    var searchOpen by remember { mutableStateOf(false) }
+    var dateDialogOpen by remember { mutableStateOf(false) }
+    var pendingJumpEpochDay by remember { mutableStateOf<Long?>(null) }
+    val searching = state.searchQuery.isNotBlank()
 
     // 月 / 年视图的数据源：跟随当前筛选与收藏
     val timelineSource = remember(
@@ -168,6 +158,47 @@ fun PhotosScreen(
             MediaFilter.VIDEOS -> all.filter { it.isVideo }.ifEmpty { state.visiblePhotos.filter { it.isVideo } }
             MediaFilter.FAVORITES -> all.filter { it.id in state.favorites }.ifEmpty { state.visiblePhotos }
         }
+    }
+    // 本地搜索作用于完整加载列表（不只当前已分页的照片），日 / 月 / 年视图共用
+    val displaySource = remember(timelineSource, state.searchQuery) {
+        MediaSearch.filter(timelineSource, state.searchQuery)
+    }
+    val dayItems = displaySource
+    val days = remember(dayItems) { TimelineGrouper.group(dayItems) }
+    val dateIndex = remember(dayItems) { DateJumpIndex.build(dayItems) }
+
+    val phase = when {
+        !state.photos.loaded && state.photosLoading -> PhotosPhase.LOADING
+        state.photos.loaded && dayItems.isEmpty() -> PhotosPhase.EMPTY
+        else -> PhotosPhase.CONTENT
+    }
+    // 筛选切换 / 首次加载完成时，内容区轻微淡入上浮
+    val contentAlpha = remember { Animatable(1f) }
+    val contentShift = remember { Animatable(0f) }
+    LaunchedEffect(state.filter, phase) {
+        contentAlpha.snapTo(0f)
+        contentShift.snapTo(1f)
+        launch { contentAlpha.animateTo(1f, GalleryMotion.mediumTween()) }
+        contentShift.animateTo(0f, GalleryMotion.enterTween())
+    }
+    // 切换筛选 / 搜索关键字变化时回到顶部
+    LaunchedEffect(state.filter, state.searchQuery) {
+        if (gridState.firstVisibleItemIndex > 0 || gridState.firstVisibleItemScrollOffset > 0) {
+            runCatching { gridState.scrollToItem(0) }
+        }
+    }
+    // 日期定位：切到日视图后滚动到对应日期头（或当日第一条）
+    LaunchedEffect(pendingJumpEpochDay, days, state.timelineScale, state.showDateHeaders) {
+        val target = pendingJumpEpochDay ?: return@LaunchedEffect
+        if (state.timelineScale != TimelineScale.DAY) return@LaunchedEffect
+        val targetIndex = DateJumpIndex.gridIndex(days, target, state.showDateHeaders)
+        if (targetIndex == null) {
+            pendingJumpEpochDay = null
+            return@LaunchedEffect
+        }
+        withFrameNanos { }
+        runCatching { gridState.scrollToItem(targetIndex) }
+        pendingJumpEpochDay = null
     }
 
     // 双指缩放：放大一次切到更细粒度，缩小一次切到更粗粒度
@@ -200,7 +231,15 @@ fun PhotosScreen(
                         state = state,
                         menuOpen = menuOpen,
                         onMenuOpenChange = { menuOpen = it },
-                        subtitleItems = timelineSource,
+                        subtitleItems = displaySource,
+                        searchOpen = searchOpen,
+                        onSearchOpenChange = { open ->
+                            searchOpen = open
+                            if (!open && state.searchQuery.isNotEmpty()) onClearSearch()
+                        },
+                        onSearchQuery = onSearchQuery,
+                        onClearSearch = onClearSearch,
+                        onOpenDateJump = { dateDialogOpen = true },
                         onFilter = onFilter,
                         onRefresh = onRefresh,
                         onColumns = onColumns,
@@ -251,7 +290,7 @@ fun PhotosScreen(
         ) {
             when (phase) {
                 PhotosPhase.LOADING -> LoadingBlock("正在读取相册…")
-                PhotosPhase.EMPTY -> EmptyPhotos(filter = state.filter)
+                PhotosPhase.EMPTY -> if (searching) EmptySearch() else EmptyPhotos(filter = state.filter)
                 PhotosPhase.CONTENT -> {
                     AnimatedContent(
                         targetState = state.timelineScale,
@@ -263,15 +302,13 @@ fun PhotosScreen(
                     ) { scale ->
                         when (scale) {
                             TimelineScale.DAY -> {
-                                val items = state.visiblePhotos
-                                val days = remember(items) { TimelineGrouper.group(items) }
                                 MediaGrid(
                                     days = days,
                                     showHeaders = state.showDateHeaders,
                                     columns = state.columns.columns,
                                     favorites = state.favorites,
                                     selection = state.selection,
-                                    hasMore = state.photos.hasMore,
+                                    hasMore = state.photos.hasMore && state.allItems.isEmpty() && !searching,
                                     loading = state.photosLoading,
                                     gridState = gridState,
                                     onLoadMore = onLoadMore,
@@ -284,11 +321,11 @@ fun PhotosScreen(
                                 )
                             }
                             TimelineScale.MONTH -> MonthTimeline(
-                                items = timelineSource,
+                                items = displaySource,
                                 onOpenMonth = onOpenBucket,
                             )
                             TimelineScale.YEAR -> YearTimeline(
-                                items = timelineSource,
+                                items = displaySource,
                                 onOpenYear = onOpenBucket,
                             )
                         }
@@ -325,6 +362,17 @@ fun PhotosScreen(
             }
         }
     }
+    if (dateDialogOpen) {
+        DateJumpDialog(
+            index = dateIndex,
+            onPick = { epochDay ->
+                dateDialogOpen = false
+                if (state.timelineScale != TimelineScale.DAY) onSetScale(TimelineScale.DAY)
+                pendingJumpEpochDay = epochDay
+            },
+            onDismiss = { dateDialogOpen = false },
+        )
+    }
 }
 
 @Composable
@@ -333,6 +381,11 @@ private fun PhotosHeader(
     menuOpen: Boolean,
     onMenuOpenChange: (Boolean) -> Unit,
     subtitleItems: List<MediaItem>,
+    searchOpen: Boolean,
+    onSearchOpenChange: (Boolean) -> Unit,
+    onSearchQuery: (String) -> Unit,
+    onClearSearch: () -> Unit,
+    onOpenDateJump: () -> Unit,
     onFilter: (MediaFilter) -> Unit,
     onRefresh: () -> Unit,
     onColumns: (GridColumns) -> Unit,
@@ -346,6 +399,7 @@ private fun PhotosHeader(
     val palette = LocalGalleryPalette.current
     val range = remember(subtitleItems) { DateRangeFormatter.rangeText(subtitleItems) }
     val subtitle = when {
+        state.searchQuery.isNotBlank() -> "搜索到 ${subtitleItems.size} 项"
         state.photosLoading && !state.photos.loaded -> "正在读取…"
         range.isNotEmpty() -> range
         state.filter == MediaFilter.FAVORITES -> "收藏 ${state.favorites.size} 项"
@@ -379,6 +433,21 @@ private fun PhotosHeader(
                 }
             }
             RoundIconButton(
+                icon = GalleryIcons.Search,
+                contentDescription = "搜索照片",
+                onClick = { onSearchOpenChange(!searchOpen) },
+                tint = if (searchOpen || state.searchQuery.isNotBlank()) palette.accent else null,
+                background = if (searchOpen || state.searchQuery.isNotBlank()) palette.accentSoft else null,
+                bordered = !(searchOpen || state.searchQuery.isNotBlank()),
+            )
+            Spacer(Modifier.width(8.dp))
+            RoundIconButton(
+                icon = GalleryIcons.Calendar,
+                contentDescription = "按日期定位",
+                onClick = onOpenDateJump,
+            )
+            Spacer(Modifier.width(8.dp))
+            RoundIconButton(
                 icon = GalleryIcons.Refresh,
                 contentDescription = "刷新",
                 onClick = onRefresh,
@@ -402,6 +471,43 @@ private fun PhotosHeader(
                     onEnterSelection = onEnterSelection,
                 )
             }
+        }
+        if (searchOpen || state.searchQuery.isNotBlank()) {
+            Spacer(Modifier.height(10.dp))
+            OutlinedTextField(
+                value = state.searchQuery,
+                onValueChange = onSearchQuery,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
+                placeholder = {
+                    Text(
+                        text = "搜索文件名、相册、日期或类型",
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                },
+                leadingIcon = {
+                    Icon(
+                        imageVector = GalleryIcons.Search,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                        tint = palette.muted,
+                    )
+                },
+                trailingIcon = {
+                    if (state.searchQuery.isNotEmpty()) {
+                        IconButton(onClick = onClearSearch, modifier = Modifier.size(36.dp)) {
+                            Icon(
+                                imageVector = GalleryIcons.Close,
+                                contentDescription = "清空搜索",
+                                modifier = Modifier.size(16.dp),
+                                tint = palette.muted,
+                            )
+                        }
+                    }
+                },
+                singleLine = true,
+                shape = GalleryShapes.Pill,
+                textStyle = MaterialTheme.typography.bodyMedium,
+            )
         }
         Spacer(Modifier.height(12.dp))
         Row(
@@ -959,6 +1065,16 @@ private fun EmptyPhotos(filter: MediaFilter) {
             modifier = Modifier.padding(bottom = 60.dp),
         )
     }
+}
+
+@Composable
+private fun EmptySearch() {
+    EmptyState(
+        icon = GalleryIcons.Search,
+        title = "没有找到匹配的内容",
+        description = "试试文件名、相册名、日期，或「视频」「GIF」「实况」等关键词",
+        modifier = Modifier.padding(bottom = 60.dp),
+    )
 }
 
 fun filterLabel(filter: MediaFilter): String = when (filter) {

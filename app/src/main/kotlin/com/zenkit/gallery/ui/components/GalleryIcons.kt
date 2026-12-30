@@ -501,6 +501,41 @@ object GalleryIcons {
         }
     }
 
+    /** 放大镜：本地搜索。 */
+    val Search: ImageVector by lazy {
+        strokeIcon("Search") {
+            moveTo(10.5f, 4.5f)
+            arcTo(6f, 6f, 0f, isMoreThanHalf = false, isPositiveArc = true, 10.5f, 16.5f)
+            arcTo(6f, 6f, 0f, isMoreThanHalf = false, isPositiveArc = true, 10.5f, 4.5f)
+            close()
+            moveTo(15f, 15f)
+            lineTo(20f, 20f)
+        }
+    }
+
+    /** 日历：按日期定位。 */
+    val Calendar: ImageVector by lazy {
+        strokeIcon("Calendar") {
+            moveTo(4f, 6.5f)
+            lineTo(20f, 6.5f)
+            lineTo(20f, 19.5f)
+            lineTo(4f, 19.5f)
+            close()
+            moveTo(4f, 10.5f)
+            lineTo(20f, 10.5f)
+            moveTo(8f, 4f)
+            lineTo(8f, 8f)
+            moveTo(16f, 4f)
+            lineTo(16f, 8f)
+            moveTo(8.5f, 14.5f)
+            lineTo(8.7f, 14.5f)
+            moveTo(12f, 14.5f)
+            lineTo(12.2f, 14.5f)
+            moveTo(15.5f, 14.5f)
+            lineTo(15.7f, 14.5f)
+        }
+    }
+
     /** 文件夹：移动到相册。 */
     val Folder: ImageVector by lazy {
         strokeIcon("Folder") {

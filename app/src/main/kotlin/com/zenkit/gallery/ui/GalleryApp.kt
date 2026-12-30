@@ -352,6 +352,9 @@ private fun GalleryContent(viewModel: GalleryViewModel, imageLoader: MediaImageL
                                     onRestore = viewModel::restoreTrash,
                                     onDelete = viewModel::deleteTrash,
                                     onEmpty = viewModel::emptyTrash,
+                                    onToggleSelect = viewModel::toggleTrashSelection,
+                                    onToggleSelectAll = viewModel::toggleSelectAllTrash,
+                                    onClearSelection = viewModel::clearTrashSelection,
                                 )
                                 ExtraScreen.CLEANUP -> CleanupScreen(
                                     state = state,

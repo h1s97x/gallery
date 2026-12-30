@@ -8,6 +8,7 @@ import android.os.Build
 import android.provider.MediaStore
 import com.zenkit.gallery.domain.MediaItem
 import com.zenkit.gallery.domain.TrashEntry
+import com.zenkit.gallery.domain.TrashPolicy
 import com.zenkit.gallery.domain.TrashStore
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -23,7 +24,8 @@ import java.util.UUID
  * 最近删除的本地实现：
  * 1. 系统删除弹窗确认前，先把文件复制到应用私有目录 filesDir/trash/（不改动原文件）；
  * 2. 用户在系统弹窗点取消时 discard 刚建的副本，点确认后保留副本 30 天；
- * 3. 恢复时把副本重新插入 MediaStore（Pictures / Movies 下的 GalleryRestore 目录）；
+ * 3. 恢复时优先写回原 relativePath 目录（API 29+），失败或缺失时回退到 GalleryRestore，
+ *    并尽量还原原始拍摄/入库/修改时间；
  * 4. 永久删除或超过 30 天后清理副本。
  * 索引以 JSON 保存在应用私有 SharedPreferences 中，不依赖网络与第三方库。
  */
@@ -72,6 +74,9 @@ class FileTrashStore(
                         sizeBytes = copiedBytes,
                         deletedAtSec = now,
                         relativePath = item.relativePath,
+                        dateTakenMs = item.dateTakenMs,
+                        dateAddedSec = item.dateAddedSec,
+                        dateModifiedSec = item.dateModifiedSec,
                     ),
                     fileName = file.name,
                 )
@@ -120,10 +125,22 @@ class FileTrashStore(
         mutex.withLock {
             val entries = loadEntries()
             val restored = LinkedHashSet<String>()
+            val takenByTarget = HashMap<String, MutableSet<String>>()
             for (stored in entries) {
                 if (stored.entry.id !in entryIds) continue
-                val ok = runCatching { restoreToMediaStore(stored) }.getOrDefault(false)
-                if (ok) restored += stored.entry.id
+                val entry = stored.entry
+                val collection = if (entry.isVideo) {
+                    MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+                } else {
+                    MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+                }
+                val preferred = TrashPolicy.restoreRelativePath(entry.relativePath, entry.isVideo, sdkInt)
+                val fallback = TrashPolicy.fallbackRelativePath(entry.isVideo)
+                val ok = runCatching {
+                    restoreAttempt(stored, collection, preferred, takenByTarget) ||
+                        (preferred != fallback && restoreAttempt(stored, collection, fallback, takenByTarget))
+                }.getOrDefault(false)
+                if (ok) restored += entry.id
             }
             if (restored.isNotEmpty()) {
                 val remaining = entries.filterNot { it.entry.id in restored }
@@ -134,25 +151,67 @@ class FileTrashStore(
         }
     }
 
-    private fun restoreToMediaStore(stored: StoredTrash): Boolean {
+    private fun restoreAttempt(
+        stored: StoredTrash,
+        collection: Uri,
+        relativePath: String,
+        takenByTarget: MutableMap<String, MutableSet<String>>,
+    ): Boolean {
+        val key = "$collection:$relativePath"
+        val taken = takenByTarget.getOrPut(key) {
+            existingDisplayNames(collection, relativePath)
+        }
+        val ok = restoreToMediaStore(stored, collection, relativePath, taken)
+        if (ok) {
+            val entry = stored.entry
+            taken += TrashPolicy.uniqueRestoreName(entry, taken)
+        }
+        return ok
+    }
+
+    private fun existingDisplayNames(collection: Uri, relativePath: String): MutableSet<String> {
+        val names = HashSet<String>()
+        if (sdkInt < 29) return names
+        runCatching {
+            resolver.query(
+                collection,
+                arrayOf(MediaStore.MediaColumns.DISPLAY_NAME),
+                "${MediaStore.MediaColumns.RELATIVE_PATH} = ?",
+                arrayOf(relativePath),
+                null,
+            )?.use { cursor ->
+                while (cursor.moveToNext()) {
+                    cursor.getString(0)?.let { names += it }
+                }
+            }
+        }
+        return names
+    }
+
+    private fun restoreToMediaStore(
+        stored: StoredTrash,
+        collection: Uri,
+        relativePath: String,
+        taken: MutableSet<String>,
+    ): Boolean {
         val entry = stored.entry
         val file = File(dir, stored.fileName)
         if (!file.exists() || file.length() <= 0L) return false
-        val collection = if (entry.isVideo) {
-            MediaStore.Video.Media.EXTERNAL_CONTENT_URI
-        } else {
-            MediaStore.Images.Media.EXTERNAL_CONTENT_URI
-        }
-        val name = entry.displayName.ifBlank { "restored_${entry.id}" }
+        val name = TrashPolicy.uniqueRestoreName(entry, taken)
         val mime = entry.mimeType.ifBlank { if (entry.isVideo) "video/mp4" else "image/jpeg" }
         val values = ContentValues().apply {
             put(MediaStore.MediaColumns.DISPLAY_NAME, name)
             put(MediaStore.MediaColumns.MIME_TYPE, mime)
-            if (sdkInt >= 29) {
+            if (entry.dateTakenMs > 0L) {
                 put(
-                    MediaStore.MediaColumns.RELATIVE_PATH,
-                    if (entry.isVideo) "Movies/GalleryRestore/" else "Pictures/GalleryRestore/",
+                    if (entry.isVideo) MediaStore.Video.VideoColumns.DATE_TAKEN else MediaStore.Images.ImageColumns.DATE_TAKEN,
+                    entry.dateTakenMs,
                 )
+            }
+            if (entry.dateAddedSec > 0L) put(MediaStore.MediaColumns.DATE_ADDED, entry.dateAddedSec)
+            if (entry.dateModifiedSec > 0L) put(MediaStore.MediaColumns.DATE_MODIFIED, entry.dateModifiedSec)
+            if (sdkInt >= 29) {
+                put(MediaStore.MediaColumns.RELATIVE_PATH, relativePath)
                 put(MediaStore.MediaColumns.IS_PENDING, 1)
             }
         }
@@ -195,6 +254,9 @@ class FileTrashStore(
                                 sizeBytes = obj.optLong("sizeBytes"),
                                 deletedAtSec = obj.optLong("deletedAtSec"),
                                 relativePath = obj.optString("relativePath"),
+                                dateTakenMs = obj.optLong("dateTakenMs"),
+                                dateAddedSec = obj.optLong("dateAddedSec"),
+                                dateModifiedSec = obj.optLong("dateModifiedSec"),
                             ),
                             fileName = obj.optString("fileName").ifBlank { "$id.bin" },
                         ),
@@ -221,6 +283,9 @@ class FileTrashStore(
                     .put("sizeBytes", e.sizeBytes)
                     .put("deletedAtSec", e.deletedAtSec)
                     .put("relativePath", e.relativePath)
+                    .put("dateTakenMs", e.dateTakenMs)
+                    .put("dateAddedSec", e.dateAddedSec)
+                    .put("dateModifiedSec", e.dateModifiedSec)
                     .put("fileName", stored.fileName),
             )
         }

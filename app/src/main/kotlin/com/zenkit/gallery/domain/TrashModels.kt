@@ -13,6 +13,12 @@ data class TrashEntry(
     val sizeBytes: Long,
     val deletedAtSec: Long,
     val relativePath: String,
+    /** 原媒体拍摄时间（毫秒），未知时为 0。 */
+    val dateTakenMs: Long = 0L,
+    /** 原媒体入库时间（秒），未知时为 0。 */
+    val dateAddedSec: Long = 0L,
+    /** 原媒体修改时间（秒），未知时为 0。 */
+    val dateModifiedSec: Long = 0L,
 )
 
 /**

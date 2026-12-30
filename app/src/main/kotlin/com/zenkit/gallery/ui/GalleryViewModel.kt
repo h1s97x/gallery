@@ -97,6 +97,11 @@ class GalleryViewModel(
                 )
             }
         }
+        workScope.launch {
+            // 启动时触发一次列表读取，顺带清理超过 30 天的最近删除副本
+            val store = trashStore ?: return@launch
+            runCatching { store.list() }
+        }
     }
 
     /**
@@ -388,6 +393,7 @@ class GalleryViewModel(
                 extraScreen = null,
                 privatePicking = false,
                 privateSelectedIds = emptySet(),
+                trashSelectedIds = emptySet(),
                 selection = it.selection.clear(),
             )
         }
@@ -541,11 +547,14 @@ class GalleryViewModel(
         _state.update { it.copy(trashLoading = true) }
         workScope.launch {
             val list = runCatching { store.list() }.getOrNull()
-            _state.update {
-                it.copy(
-                    trash = list ?: it.trash,
+            _state.update { s ->
+                val next = list ?: s.trash
+                val ids = next.map { it.id }.toSet()
+                s.copy(
+                    trash = next,
                     trashLoaded = true,
                     trashLoading = false,
+                    trashSelectedIds = s.trashSelectedIds intersect ids,
                 )
             }
         }
@@ -572,6 +581,7 @@ class GalleryViewModel(
         val store = trashStore ?: return
         workScope.launch {
             runCatching { store.delete(entryIds) }
+            _state.update { it.copy(trashSelectedIds = it.trashSelectedIds - entryIds) }
             loadTrash()
         }
     }
@@ -585,6 +595,9 @@ class GalleryViewModel(
         val store = trashStore ?: return
         workScope.launch {
             val restored = runCatching { store.restore(entryIds) }.getOrDefault(emptySet())
+            if (restored.isNotEmpty()) {
+                _state.update { it.copy(trashSelectedIds = it.trashSelectedIds - restored) }
+            }
             loadTrash()
             if (restored.isNotEmpty()) {
                 refresh()
@@ -598,6 +611,34 @@ class GalleryViewModel(
                 _state.update { it.copy(message = MSG_TRASH_RESTORE_FAILED) }
             }
         }
+    }
+
+    /** 最近删除多选：切换单项选中。 */
+    fun toggleTrashSelection(entryId: String) {
+        _state.update { s ->
+            val next = if (entryId in s.trashSelectedIds) s.trashSelectedIds - entryId else s.trashSelectedIds + entryId
+            s.copy(trashSelectedIds = next)
+        }
+    }
+
+    /** 最近删除多选：全选 / 取消全选。 */
+    fun toggleSelectAllTrash() {
+        _state.update { s ->
+            val all = s.trash.map { it.id }.toSet()
+            s.copy(trashSelectedIds = if (all.isNotEmpty() && s.trashSelectedIds.containsAll(all)) emptySet() else all)
+        }
+    }
+
+    fun clearTrashSelection() {
+        _state.update { it.copy(trashSelectedIds = emptySet()) }
+    }
+
+    fun restoreSelectedTrash() {
+        restoreTrash(_state.value.trashSelectedIds)
+    }
+
+    fun deleteSelectedTrash() {
+        deleteTrash(_state.value.trashSelectedIds)
     }
 
     // ----- 清理建议 -----

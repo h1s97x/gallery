@@ -23,6 +23,7 @@ import kotlin.test.assertTrue
 private class FakeTrashStore : TrashStore {
     val entries = mutableListOf<TrashEntry>()
     var snapshotCalls = 0
+    var listCalls = 0
     val discarded = mutableListOf<List<String>>()
     val deleted = mutableListOf<Set<String>>()
     var restoreResult: Set<String>? = null
@@ -44,6 +45,9 @@ private class FakeTrashStore : TrashStore {
                 sizeBytes = item.sizeBytes,
                 deletedAtSec = 5_000L + item.id,
                 relativePath = item.relativePath,
+                dateTakenMs = item.dateTakenMs,
+                dateAddedSec = item.dateAddedSec,
+                dateModifiedSec = item.dateModifiedSec,
             )
         }
         return items.map { "t-${it.id}" }
@@ -55,6 +59,7 @@ private class FakeTrashStore : TrashStore {
     }
 
     override suspend fun list(): List<TrashEntry> {
+        listCalls++
         if (throwOnList) throw IllegalStateException("trash list boom")
         return entries.sortedByDescending { it.deletedAtSec }
     }
@@ -1179,6 +1184,63 @@ class GalleryViewModelRedesignTest {
         vm.clearPrivateShareCache()
         assertEquals(1, vault.clearShareCacheCalls)
         assertEquals(null, newViewModel(repo).exportPrivateForShare(entry))
+    }
+
+    @Test
+    fun trashStartupSweepListsOnceAndSurvivesFailure() = runTest {
+        val repo = FakeRepository(listOf(sampleItem(1)))
+        val trash = FakeTrashStore()
+        newViewModel(repo, trash = trash)
+        assertEquals(1, trash.listCalls)
+
+        val failing = FakeTrashStore().apply { throwOnList = true }
+        val vm = newViewModel(repo, trash = failing)
+        assertEquals(1, failing.listCalls)
+        assertEquals(null, vm.state.value.message)
+    }
+
+    @Test
+    fun trashSelectionBatchRestoreDeleteAndClosePrune() = runTest {
+        val repo = FakeRepository(listOf(sampleItem(1), sampleItem(2), sampleItem(3)))
+        val trash = FakeTrashStore()
+        val vm = newViewModel(repo, trash = trash)
+        vm.refresh()
+        vm.snapshotForTrash(setOf(1L, 2L, 3L))
+        vm.openExtra(ExtraScreen.TRASH)
+        assertEquals(listOf("t-3", "t-2", "t-1"), vm.state.value.trash.map { it.id })
+
+        vm.toggleTrashSelection("t-1")
+        vm.toggleTrashSelection("t-3")
+        assertEquals(setOf("t-1", "t-3"), vm.state.value.trashSelectedIds)
+        vm.toggleTrashSelection("t-1")
+        assertEquals(setOf("t-3"), vm.state.value.trashSelectedIds)
+
+        vm.toggleSelectAllTrash()
+        assertEquals(setOf("t-1", "t-2", "t-3"), vm.state.value.trashSelectedIds)
+        vm.toggleSelectAllTrash()
+        assertTrue(vm.state.value.trashSelectedIds.isEmpty())
+
+        vm.toggleTrashSelection("t-1")
+        vm.toggleTrashSelection("t-3")
+        vm.restoreSelectedTrash()
+        assertEquals("已恢复 2 项到系统相册", vm.state.value.message)
+        assertEquals(listOf("t-2"), vm.state.value.trash.map { it.id })
+        assertTrue(vm.state.value.trashSelectedIds.isEmpty())
+        vm.consumeMessage()
+
+        vm.toggleTrashSelection("t-2")
+        vm.toggleTrashSelection("ghost")
+        vm.loadTrash()
+        assertEquals(setOf("t-2"), vm.state.value.trashSelectedIds)
+
+        vm.closeExtra()
+        assertTrue(vm.state.value.trashSelectedIds.isEmpty())
+
+        vm.toggleTrashSelection("t-2")
+        vm.deleteSelectedTrash()
+        assertTrue(vm.state.value.trash.isEmpty())
+        assertTrue(vm.state.value.trashSelectedIds.isEmpty())
+        assertEquals(setOf(setOf("t-2")), trash.deleted.toSet())
     }
 
     @Test

@@ -67,6 +67,8 @@ data class GalleryUiState(
     val pinnedOrder: List<PinnedAlbum> = PinnedAlbum.DEFAULT_ORDER,
     val extraScreen: ExtraScreen? = null,
     val trash: List<TrashEntry> = emptyList(),
+    /** 最近删除多选中的条目 id。 */
+    val trashSelectedIds: Set<String> = emptySet(),
     val trashLoaded: Boolean = false,
     val trashLoading: Boolean = false,
     val cleanup: CleanupSuggestions = CleanupSuggestions(),

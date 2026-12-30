@@ -58,6 +58,7 @@ import com.zenkit.gallery.domain.LocationAlbum
 import com.zenkit.gallery.domain.MediaFormatter
 import com.zenkit.gallery.domain.MediaItem
 import com.zenkit.gallery.domain.TrashEntry
+import com.zenkit.gallery.domain.TrashPolicy
 import com.zenkit.gallery.ui.components.EmptyState
 import com.zenkit.gallery.ui.components.FilterPill
 import com.zenkit.gallery.ui.components.GalleryIcons
@@ -207,28 +208,97 @@ fun TrashScreen(
     onRestore: (Set<String>) -> Unit,
     onDelete: (Set<String>) -> Unit,
     onEmpty: () -> Unit,
+    onToggleSelect: (String) -> Unit,
+    onToggleSelectAll: () -> Unit,
+    onClearSelection: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val palette = LocalGalleryPalette.current
+    var selecting by remember { mutableStateOf(false) }
     var pendingDelete by remember { mutableStateOf<TrashEntry?>(null) }
+    var pendingBatchDelete by remember { mutableStateOf(false) }
     var pendingEmpty by remember { mutableStateOf(false) }
-    BackHandler(onBack = onClose)
+    val selectedEntries = state.trash.filter { it.id in state.trashSelectedIds }
+    val selectedIds = selectedEntries.map { it.id }.toSet()
+    val allSelected = state.trash.isNotEmpty() && state.trash.all { it.id in state.trashSelectedIds }
+    fun exitSelection() {
+        selecting = false
+        onClearSelection()
+    }
+    BackHandler {
+        if (selecting) exitSelection() else onClose()
+    }
     Column(modifier = modifier.fillMaxSize().background(palette.background)) {
         ExtraTopBar(
-            title = "最近删除",
-            subtitle = if (state.trash.isEmpty()) "删除后保留 30 天" else "${state.trash.size} 项 · 删除后保留 30 天",
-            onBack = onClose,
+            title = if (selecting) "选择最近删除" else "最近删除",
+            subtitle = when {
+                selecting -> "已选 ${selectedEntries.size} 项"
+                state.trash.isEmpty() -> "删除后保留 30 天"
+                else -> "${state.trash.size} 项 · 删除后保留 30 天"
+            },
+            onBack = { if (selecting) exitSelection() else onClose() },
             action = {
-                if (state.trash.isNotEmpty()) {
+                if (selecting) {
                     PillButton(
-                        text = "清空",
-                        onClick = { pendingEmpty = true },
-                        container = palette.dangerSoft,
-                        content = palette.danger,
+                        text = "完成",
+                        onClick = { exitSelection() },
+                        container = palette.accentSoft,
+                        content = palette.onAccentSoft,
                     )
+                } else if (state.trash.isNotEmpty()) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        PillButton(
+                            text = "选择",
+                            onClick = { selecting = true },
+                            container = palette.accentSoft,
+                            content = palette.onAccentSoft,
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        PillButton(
+                            text = "清空",
+                            onClick = { pendingEmpty = true },
+                            container = palette.dangerSoft,
+                            content = palette.danger,
+                        )
+                    }
                 }
             },
         )
+        if (selecting) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                PillButton(
+                    text = if (allSelected) "取消全选" else "全选",
+                    onClick = onToggleSelectAll,
+                    container = palette.accentSoft,
+                    content = palette.onAccentSoft,
+                )
+                Spacer(Modifier.weight(1f))
+                PillButton(
+                    text = "恢复 ${selectedEntries.size}",
+                    onClick = {
+                        onRestore(selectedIds)
+                        exitSelection()
+                    },
+                    container = palette.accent,
+                    content = palette.onAccent,
+                    enabled = selectedEntries.isNotEmpty(),
+                )
+                Spacer(Modifier.width(8.dp))
+                PillButton(
+                    text = "删除 ${selectedEntries.size}",
+                    onClick = { pendingBatchDelete = true },
+                    container = palette.danger,
+                    content = Color.White,
+                    enabled = selectedEntries.isNotEmpty(),
+                    icon = GalleryIcons.Trash,
+                )
+            }
+        }
         Spacer(Modifier.height(8.dp))
         Box(modifier = Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
             when {
@@ -247,6 +317,9 @@ fun TrashScreen(
                     items(state.trash, key = { it.id }) { entry ->
                         TrashRow(
                             entry = entry,
+                            selecting = selecting,
+                            selected = entry.id in state.trashSelectedIds,
+                            onToggleSelect = { onToggleSelect(entry.id) },
                             onRestore = { onRestore(setOf(entry.id)) },
                             onDelete = { pendingDelete = entry },
                         )
@@ -268,6 +341,20 @@ fun TrashScreen(
             onDismiss = { pendingDelete = null },
         )
     }
+    if (pendingBatchDelete) {
+        ConfirmDialog(
+            title = "永久删除所选",
+            text = "将永久删除所选的 ${selectedEntries.size} 项，无法恢复。",
+            confirmLabel = "永久删除",
+            danger = true,
+            onConfirm = {
+                onDelete(selectedIds)
+                pendingBatchDelete = false
+                exitSelection()
+            },
+            onDismiss = { pendingBatchDelete = false },
+        )
+    }
     if (pendingEmpty) {
         ConfirmDialog(
             title = "清空最近删除",
@@ -277,6 +364,7 @@ fun TrashScreen(
             onConfirm = {
                 onEmpty()
                 pendingEmpty = false
+                exitSelection()
             },
             onDismiss = { pendingEmpty = false },
         )
@@ -284,18 +372,47 @@ fun TrashScreen(
 }
 
 @Composable
-private fun TrashRow(entry: TrashEntry, onRestore: () -> Unit, onDelete: () -> Unit) {
+private fun TrashRow(
+    entry: TrashEntry,
+    selecting: Boolean,
+    selected: Boolean,
+    onToggleSelect: () -> Unit,
+    onRestore: () -> Unit,
+    onDelete: () -> Unit,
+) {
     val palette = LocalGalleryPalette.current
     val shape = RoundedCornerShape(18.dp)
+    val days = TrashPolicy.remainingDays(entry.deletedAtSec, System.currentTimeMillis() / 1000L)
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(shape)
             .background(palette.surface)
-            .border(1.dp, palette.hairline, shape)
+            .border(1.dp, if (selected) palette.accent else palette.hairline, shape)
+            .clickable(enabled = selecting, onClick = onToggleSelect)
             .padding(10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        if (selecting) {
+            Box(
+                modifier = Modifier
+                    .size(24.dp)
+                    .clip(CircleShape)
+                    .background(if (selected) palette.accent else palette.surfaceAlt)
+                    .border(1.5.dp, if (selected) palette.accent else palette.hairline, CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (selected) {
+                    Icon(
+                        imageVector = GalleryIcons.Check,
+                        contentDescription = "已选中",
+                        modifier = Modifier.size(15.dp),
+                        tint = palette.onAccent,
+                    )
+                }
+            }
+            Spacer(Modifier.width(10.dp))
+        }
         Box(
             modifier = Modifier
                 .size(52.dp)
@@ -321,28 +438,30 @@ private fun TrashRow(entry: TrashEntry, onRestore: () -> Unit, onDelete: () -> U
             )
             Spacer(Modifier.height(2.dp))
             Text(
-                text = "${MediaFormatter.formatSize(entry.sizeBytes)} · 删除于 ${MediaFormatter.formatDateTime(entry.deletedAtSec)}",
+                text = "${MediaFormatter.formatSize(entry.sizeBytes)} · 剩余 $days 天 · 删除于 ${MediaFormatter.formatDateTime(entry.deletedAtSec)}",
                 style = MaterialTheme.typography.bodySmall,
                 color = palette.muted,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            Spacer(Modifier.height(8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                PillButton(
-                    text = "恢复",
-                    onClick = onRestore,
-                    container = palette.accentSoft,
-                    content = palette.onAccentSoft,
-                    icon = GalleryIcons.History,
-                )
-                PillButton(
-                    text = "删除",
-                    onClick = onDelete,
-                    container = palette.dangerSoft,
-                    content = palette.danger,
-                    icon = GalleryIcons.Trash,
-                )
+            if (!selecting) {
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    PillButton(
+                        text = "恢复",
+                        onClick = onRestore,
+                        container = palette.accentSoft,
+                        content = palette.onAccentSoft,
+                        icon = GalleryIcons.History,
+                    )
+                    PillButton(
+                        text = "删除",
+                        onClick = onDelete,
+                        container = palette.dangerSoft,
+                        content = palette.danger,
+                        icon = GalleryIcons.Trash,
+                    )
+                }
             }
         }
     }

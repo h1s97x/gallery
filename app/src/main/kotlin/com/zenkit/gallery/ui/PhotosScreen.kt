@@ -114,6 +114,7 @@ fun PhotosScreen(
     onSelectAll: () -> Unit,
     onDeleteSelected: () -> Unit,
     onShareSelected: () -> Unit,
+    onMoveSelected: () -> Unit,
     onCycleScale: () -> Unit,
     onZoomIn: () -> Unit,
     onZoomOut: () -> Unit,
@@ -192,6 +193,7 @@ fun PhotosScreen(
                         onSelectAll = onSelectAll,
                         onShare = onShareSelected,
                         onDelete = onDeleteSelected,
+                        onMove = onMoveSelected,
                     )
                 } else {
                     PhotosHeader(
@@ -824,7 +826,7 @@ private fun MediaCover(
     }
 }
 
-/** 多选模式顶栏：关闭 / 已选 N 项（数字切换带翻动动画）/ 全选胶囊 / 删除。 */
+/** 多选模式顶栏：关闭 / 已选 N 项（数字切换带翻动动画）/ 全选胶囊 / 移动 / 分享 / 删除。 */
 @Composable
 fun SelectionTopBar(
     count: Int,
@@ -834,6 +836,7 @@ fun SelectionTopBar(
     onShare: () -> Unit,
     onDelete: () -> Unit,
     modifier: Modifier = Modifier,
+    onMove: (() -> Unit)? = null,
 ) {
     val palette = LocalGalleryPalette.current
     val haptics = rememberHaptics()
@@ -897,6 +900,17 @@ fun SelectionTopBar(
             }
         }
         Spacer(Modifier.width(8.dp))
+        if (onMove != null) {
+            RoundIconButton(
+                icon = GalleryIcons.Folder,
+                contentDescription = "移动到相册",
+                onClick = onMove,
+                tint = palette.accent,
+                background = palette.accentSoft,
+                bordered = false,
+            )
+            Spacer(Modifier.width(8.dp))
+        }
         RoundIconButton(
             icon = GalleryIcons.Share,
             contentDescription = "分享所选",

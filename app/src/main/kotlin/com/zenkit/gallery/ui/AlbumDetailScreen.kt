@@ -55,6 +55,8 @@ fun AlbumDetailScreen(
     onSelectAll: () -> Unit,
     onDeleteSelected: () -> Unit,
     onShareSelected: () -> Unit,
+    onMoveSelected: () -> Unit,
+    onRename: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val palette = LocalGalleryPalette.current
@@ -117,6 +119,7 @@ fun AlbumDetailScreen(
                     onSelectAll = onSelectAll,
                     onShare = onShareSelected,
                     onDelete = onDeleteSelected,
+                    onMove = onMoveSelected,
                 )
             } else {
                 Row(
@@ -151,6 +154,13 @@ fun AlbumDetailScreen(
                                 color = palette.muted,
                             )
                         }
+                    }
+                    if (!route.virtual) {
+                        RoundIconButton(
+                            icon = GalleryIcons.Edit,
+                            contentDescription = "重命名相册",
+                            onClick = onRename,
+                        )
                     }
                 }
             }

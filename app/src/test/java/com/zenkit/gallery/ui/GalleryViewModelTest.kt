@@ -2,6 +2,7 @@ package com.zenkit.gallery.ui
 
 import com.zenkit.gallery.domain.Album
 import com.zenkit.gallery.domain.AlbumSort
+import com.zenkit.gallery.domain.AlbumWriteResult
 import com.zenkit.gallery.domain.FavoritesCodec
 import com.zenkit.gallery.domain.GalleryPreferences
 import com.zenkit.gallery.domain.GridColumns
@@ -73,12 +74,50 @@ internal class FakeRepository(initial: List<MediaItem>) : MediaRepository {
     override fun removeFavorites(ids: Set<Long>) {
         _favorites.value = _favorites.value - ids
     }
+
+    val renameCalls = mutableListOf<Triple<List<MediaItem>, String, Boolean>>()
+    val moveCalls = mutableListOf<Triple<List<MediaItem>, String, Boolean>>()
+    var renameResult: ((List<MediaItem>, String, Boolean) -> AlbumWriteResult)? = null
+    var moveResult: ((List<MediaItem>, String, Boolean) -> AlbumWriteResult)? = null
+
+    override suspend fun renameAlbum(
+        items: List<MediaItem>,
+        newName: String,
+        consentGranted: Boolean,
+    ): AlbumWriteResult {
+        renameCalls += Triple(items, newName, consentGranted)
+        renameResult?.let { return it(items, newName, consentGranted) }
+        return if (!consentGranted) {
+            AlbumWriteResult.RequiresConsent(items.map { it.contentUri })
+        } else {
+            val ids = items.map { it.id }.toSet()
+            this.items = this.items.map { if (it.id in ids) it.copy(bucketName = newName) else it }
+            AlbumWriteResult.Success(items.size)
+        }
+    }
+
+    override suspend fun moveToAlbum(
+        items: List<MediaItem>,
+        albumName: String,
+        consentGranted: Boolean,
+    ): AlbumWriteResult {
+        moveCalls += Triple(items, albumName, consentGranted)
+        moveResult?.let { return it(items, albumName, consentGranted) }
+        return if (!consentGranted) {
+            AlbumWriteResult.RequiresConsent(items.map { it.contentUri })
+        } else {
+            val ids = items.map { it.id }.toSet()
+            this.items = this.items.map { if (it.id in ids) it.copy(bucketName = albumName) else it }
+            AlbumWriteResult.Success(items.size)
+        }
+    }
 }
 
 internal class FakePreferences(
     initialColumns: Int = GridColumns.DEFAULT.columns,
     initialAlbumSort: AlbumSort = AlbumSort.DEFAULT,
     initialPinnedOrder: List<com.zenkit.gallery.domain.PinnedAlbum> = com.zenkit.gallery.domain.PinnedAlbum.DEFAULT_ORDER,
+    initialCustomAlbums: List<String> = emptyList(),
 ) : GalleryPreferences {
     var columns: Int = initialColumns
     val saved = mutableListOf<Int>()
@@ -106,6 +145,16 @@ internal class FakePreferences(
     override fun savePinnedOrder(order: List<com.zenkit.gallery.domain.PinnedAlbum>) {
         pinnedOrder = order
         savedPinnedOrders += order
+    }
+
+    var customAlbums: List<String> = initialCustomAlbums
+    val savedCustomAlbums = mutableListOf<List<String>>()
+
+    override fun loadCustomAlbums(): List<String> = customAlbums
+
+    override fun saveCustomAlbums(albums: List<String>) {
+        customAlbums = albums
+        savedCustomAlbums += albums
     }
 }
 

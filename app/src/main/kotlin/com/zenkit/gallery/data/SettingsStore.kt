@@ -1,6 +1,7 @@
 package com.zenkit.gallery.data
 
 import android.content.Context
+import com.zenkit.gallery.domain.AlbumEditPolicy
 import com.zenkit.gallery.domain.AlbumSort
 import com.zenkit.gallery.domain.GalleryPreferences
 import com.zenkit.gallery.domain.GridColumns
@@ -32,10 +33,18 @@ class SettingsStore(context: Context) : GalleryPreferences {
         prefs.edit().putString(KEY_PINNED_ORDER, PinnedAlbum.toKeys(order)).apply()
     }
 
+    override fun loadCustomAlbums(): List<String> =
+        AlbumEditPolicy.parseCustomAlbums(prefs.getString(KEY_CUSTOM_ALBUMS, null))
+
+    override fun saveCustomAlbums(albums: List<String>) {
+        prefs.edit().putString(KEY_CUSTOM_ALBUMS, AlbumEditPolicy.encodeCustomAlbums(albums)).apply()
+    }
+
     companion object {
         const val PREFS_NAME = "gallery_settings"
         const val KEY_COLUMNS = "grid_columns"
         const val KEY_ALBUM_SORT = "album_sort"
         const val KEY_PINNED_ORDER = "pinned_albums"
+        const val KEY_CUSTOM_ALBUMS = "custom_albums"
     }
 }

@@ -59,6 +59,14 @@ data class MediaQuery(
     }
 }
 
+/** 相册写入（重命名 / 移动）结果：需要用户授权时返回待授权的媒体 URI。 */
+sealed interface AlbumWriteResult {
+    data class Success(val updated: Int) : AlbumWriteResult
+    data class RequiresConsent(val uris: List<String>) : AlbumWriteResult
+    data class Unsupported(val message: String) : AlbumWriteResult
+    data class Failed(val message: String) : AlbumWriteResult
+}
+
 /** 媒体数据来源抽象（真实实现基于 MediaStore，测试用内存假实现）。 */
 interface MediaRepository {
     val favorites: StateFlow<Set<Long>>
@@ -71,4 +79,22 @@ interface MediaRepository {
     fun toggleFavorite(id: Long)
 
     fun removeFavorites(ids: Set<Long>)
+
+    /** 重命名相册：把该相册下所有媒体移动到同一顶层目录下的新相册目录。 */
+    suspend fun renameAlbum(
+        items: List<MediaItem>,
+        newName: String,
+        consentGranted: Boolean = false,
+    ): AlbumWriteResult = AlbumWriteResult.Unsupported(MSG_ALBUM_WRITE_UNSUPPORTED)
+
+    /** 把媒体移动到指定相册（不存在时会随写入自动创建目录）。 */
+    suspend fun moveToAlbum(
+        items: List<MediaItem>,
+        albumName: String,
+        consentGranted: Boolean = false,
+    ): AlbumWriteResult = AlbumWriteResult.Unsupported(MSG_ALBUM_WRITE_UNSUPPORTED)
+
+    companion object {
+        const val MSG_ALBUM_WRITE_UNSUPPORTED = "当前系统版本不支持应用内修改相册，请前往系统相册或文件管理操作"
+    }
 }

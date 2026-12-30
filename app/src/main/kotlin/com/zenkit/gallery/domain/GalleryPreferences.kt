@@ -8,4 +8,6 @@ interface GalleryPreferences {
     fun saveAlbumSort(sort: AlbumSort)
     fun loadPinnedOrder(): List<PinnedAlbum>
     fun savePinnedOrder(order: List<PinnedAlbum>)
+    fun loadCustomAlbums(): List<String> = emptyList()
+    fun saveCustomAlbums(albums: List<String>) = Unit
 }

@@ -1,11 +1,14 @@
 package com.zenkit.gallery.data
 
 import android.content.ContentResolver
+import android.content.ContentValues
 import android.database.Cursor
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.MediaStore
+import com.zenkit.gallery.domain.AlbumEditPolicy
+import com.zenkit.gallery.domain.AlbumWriteResult
 import com.zenkit.gallery.domain.FavoritesCodec
 import com.zenkit.gallery.domain.FavoritesPaging
 import com.zenkit.gallery.domain.MediaFilter
@@ -95,6 +98,64 @@ class MediaStoreSource(
         val selection = Selection("(media_type=? OR media_type=?)", arrayOf(IMAGE_TYPE.toString(), VIDEO_TYPE.toString()))
         runQuery(selection, limit = null, offset = 0).use { c ->
             if (c == null) emptyList() else readItems(c)
+        }
+    }
+
+    override suspend fun renameAlbum(
+        items: List<MediaItem>,
+        newName: String,
+        consentGranted: Boolean,
+    ): AlbumWriteResult = withContext(io) {
+        writeAlbumPaths(items, newName, rename = true, consentGranted = consentGranted)
+    }
+
+    override suspend fun moveToAlbum(
+        items: List<MediaItem>,
+        albumName: String,
+        consentGranted: Boolean,
+    ): AlbumWriteResult = withContext(io) {
+        writeAlbumPaths(items, albumName, rename = false, consentGranted = consentGranted)
+    }
+
+    /**
+     * 通过 MediaStore 的 RELATIVE_PATH 移动 / 重命名相册目录。
+     * Android 11（API 30）起可通过系统写入授权弹窗修改非本应用创建的媒体；
+     * 更低版本没有无需额外存储权限的写入通道，直接返回不支持，避免申请宽泛写权限。
+     */
+    private fun writeAlbumPaths(
+        items: List<MediaItem>,
+        albumName: String,
+        rename: Boolean,
+        consentGranted: Boolean,
+    ): AlbumWriteResult {
+        if (items.isEmpty()) return AlbumWriteResult.Failed("没有可修改的媒体")
+        val invalid = AlbumEditPolicy.validateName(albumName)
+        if (invalid != null) return AlbumWriteResult.Failed(invalid)
+        if (sdkInt < 30) {
+            return AlbumWriteResult.Unsupported(MediaRepository.MSG_ALBUM_WRITE_UNSUPPORTED)
+        }
+        if (!consentGranted) {
+            return AlbumWriteResult.RequiresConsent(items.map { it.contentUri }.distinct())
+        }
+        var updated = 0
+        for (item in items) {
+            val targetPath = AlbumEditPolicy.targetRelativePath(
+                relativePath = item.relativePath,
+                isVideo = item.isVideo,
+                albumName = albumName,
+                rename = rename,
+            )
+            val values = ContentValues().apply {
+                put(MediaStore.MediaColumns.RELATIVE_PATH, targetPath)
+            }
+            val uri = Uri.parse(item.contentUri)
+            val rows = runCatching { resolver.update(uri, values, null, null) }.getOrDefault(0)
+            if (rows > 0) updated++
+        }
+        return if (updated > 0) {
+            AlbumWriteResult.Success(updated)
+        } else {
+            AlbumWriteResult.Failed("未能修改媒体所在目录，请检查权限或空间后重试")
         }
     }
 

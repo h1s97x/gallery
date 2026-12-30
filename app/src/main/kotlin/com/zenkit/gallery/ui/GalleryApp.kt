@@ -121,6 +121,8 @@ private fun GalleryContent(viewModel: GalleryViewModel, imageLoader: MediaImageL
 
     var accessLevel by remember { mutableStateOf(mediaAccessLevel(context)) }
     var denied by remember { mutableStateOf(false) }
+    var moveDialogOpen by remember { mutableStateOf(false) }
+    var renameOpen by remember { mutableStateOf(false) }
     // 系统删除弹窗跨旋转 / 进程重建时保留待确认集合，避免确认结果丢失
     var pendingDelete by rememberSaveable { mutableStateOf(longArrayOf()) }
     var pendingDeleteEntryIds by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
@@ -222,6 +224,33 @@ private fun GalleryContent(viewModel: GalleryViewModel, imageLoader: MediaImageL
     // 获得权限或切换访问级别（全部 ↔ 部分）后重新加载数据
     LaunchedEffect(accessLevel) {
         if (accessLevel != AccessLevel.NONE) viewModel.refresh()
+    }
+
+    // 相册重命名 / 移动：系统写入授权弹窗返回结果
+    val writeLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartIntentSenderForResult(),
+    ) { result ->
+        viewModel.onWriteConsentResult(result.resultCode == Activity.RESULT_OK)
+    }
+    LaunchedEffect(state.pendingWriteConsent) {
+        val consent = state.pendingWriteConsent ?: return@LaunchedEffect
+        viewModel.clearWriteConsent()
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            viewModel.onWriteConsentResult(false)
+            return@LaunchedEffect
+        }
+        val sender = runCatching {
+            createWriteRequest(context, consent.uris.map(Uri::parse))
+        }.getOrNull()
+        if (sender == null) {
+            viewModel.onWriteConsentResult(false)
+            return@LaunchedEffect
+        }
+        runCatching {
+            writeLauncher.launch(IntentSenderRequest.Builder(sender).build())
+        }.onFailure {
+            viewModel.onWriteConsentResult(false)
+        }
     }
 
     // 系统删除确认结果
@@ -344,6 +373,8 @@ private fun GalleryContent(viewModel: GalleryViewModel, imageLoader: MediaImageL
                                 onSelectAll = viewModel::selectAll,
                                 onDeleteSelected = { requestDelete(state.selection.selected) },
                                 onShareSelected = { shareSelectedMedia() },
+                                onMoveSelected = { moveDialogOpen = true },
+                                onRename = { renameOpen = true },
                             )
                             extra != null -> when (extra) {
                                 ExtraScreen.TRASH -> TrashScreen(
@@ -430,6 +461,7 @@ private fun GalleryContent(viewModel: GalleryViewModel, imageLoader: MediaImageL
                                             onSelectAll = viewModel::selectAll,
                                             onDeleteSelected = { requestDelete(state.selection.selected) },
                                             onShareSelected = { shareSelectedMedia() },
+                                            onMoveSelected = { moveDialogOpen = true },
                                             onCycleScale = viewModel::cycleTimelineScale,
                                             onZoomIn = viewModel::zoomInTimeline,
                                             onZoomOut = viewModel::zoomOutTimeline,
@@ -449,6 +481,8 @@ private fun GalleryContent(viewModel: GalleryViewModel, imageLoader: MediaImageL
                                             onOpenExtra = viewModel::openExtra,
                                             onRefresh = viewModel::loadAlbums,
                                             onSort = viewModel::setAlbumSort,
+                                            onCreateAlbum = viewModel::createAlbum,
+                                            onRenameAlbum = viewModel::renameAlbum,
                                             partialAccess = partialAccess,
                                             onManageAccess = { permissionLauncher.launch(permissions) },
                                         )
@@ -506,6 +540,40 @@ private fun GalleryContent(viewModel: GalleryViewModel, imageLoader: MediaImageL
                         )
                     }
                 }
+            }
+        }
+
+        if (moveDialogOpen) {
+            AlbumNameDialog(
+                title = "移动到相册",
+                confirmLabel = "移动",
+                suggestions = state.albums.filter { it.bucketId >= 0 }.map { it.name }.distinct(),
+                onConfirm = { name ->
+                    moveDialogOpen = false
+                    viewModel.moveSelectedToAlbum(name)
+                },
+                onDismiss = { moveDialogOpen = false },
+            )
+        }
+        if (renameOpen) {
+            val route = state.albumOpen
+            if (route != null) {
+                AlbumNameDialog(
+                    title = "重命名相册",
+                    confirmLabel = "保存",
+                    initialName = state.albums.firstOrNull { it.bucketId == route.bucketId }?.rawName?.ifBlank { route.name } ?: route.name,
+                    onConfirm = { name ->
+                        renameOpen = false
+                        viewModel.renameAlbum(route.bucketId, name)
+                    },
+                    onDismiss = { renameOpen = false },
+                    isDuplicate = { name ->
+                        state.albums.any {
+                            it.bucketId != route.bucketId &&
+                                (it.name.equals(name, ignoreCase = true) || it.rawName.equals(name, ignoreCase = true))
+                        }
+                    },
+                )
             }
         }
 
@@ -635,6 +703,10 @@ private fun BottomBarItem(
 @RequiresApi(Build.VERSION_CODES.R)
 private fun createDeleteRequest(context: Context, uris: List<Uri>): IntentSender =
     MediaStore.createDeleteRequest(context.contentResolver, uris).intentSender
+
+@RequiresApi(Build.VERSION_CODES.R)
+private fun createWriteRequest(context: Context, uris: List<Uri>): IntentSender =
+    MediaStore.createWriteRequest(context.contentResolver, uris).intentSender
 
 /** 综合判断当前媒体读取权限级别（无权限 / Android 14+ 仅所选照片的部分访问 / 完整访问）。 */
 private fun mediaAccessLevel(context: Context): AccessLevel {

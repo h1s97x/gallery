@@ -38,6 +38,9 @@ data class AlbumRoute(
 /** 全屏查看器当前聚焦的媒体。 */
 data class ViewerRoute(val origin: ViewerOrigin, val itemId: Long)
 
+/** 系统写入授权弹窗的待确认请求（相册重命名 / 移动）。 */
+data class WriteConsent(val uris: List<String>, val title: String)
+
 /** 单页应用的完整界面状态。 */
 data class GalleryUiState(
     val tab: GalleryTab = GalleryTab.PHOTOS,
@@ -94,6 +97,10 @@ data class GalleryUiState(
     val vaultLockoutUntilSec: Long = 0L,
     /** 是否在「更多项目」中隐藏私密图集入口（仍可长按「更多项目」进入）。 */
     val vaultHiddenEntry: Boolean = false,
+    /** 新建的空相册（应用内占位，移入媒体后在系统相册中成为真实目录）。 */
+    val customAlbums: List<String> = emptyList(),
+    /** 等待界面层弹出系统写入授权弹窗的操作。 */
+    val pendingWriteConsent: WriteConsent? = null,
 ) {
     /** 过滤掉已加入私密图集后隐藏的条目。 */
     val visibleAllItems: List<MediaItem>

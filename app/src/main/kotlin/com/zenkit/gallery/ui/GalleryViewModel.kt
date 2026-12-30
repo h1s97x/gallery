@@ -4,8 +4,10 @@ import android.os.Build
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.zenkit.gallery.domain.Album
+import com.zenkit.gallery.domain.AlbumEditPolicy
 import com.zenkit.gallery.domain.AlbumGrouper
 import com.zenkit.gallery.domain.AlbumSort
+import com.zenkit.gallery.domain.AlbumWriteResult
 import com.zenkit.gallery.domain.CleanupAdvisor
 import com.zenkit.gallery.domain.CleanupTab
 import com.zenkit.gallery.domain.DeleteCapability
@@ -74,6 +76,7 @@ class GalleryViewModel(
             vaultConfigured = vaultLockStore?.isConfigured() ?: true,
             vaultLocked = vaultLockStore?.let { it.isConfigured() } ?: false,
             vaultHiddenEntry = vaultLockStore?.isHiddenEntry() ?: false,
+            customAlbums = preferences.loadCustomAlbums(),
         ),
     )
     val state: StateFlow<GalleryUiState> = _state.asStateFlow()
@@ -84,6 +87,31 @@ class GalleryViewModel(
     private var albumJob: Job? = null
     private var albumsJob: Job? = null
     private var cleanupFingerprints: Map<Long, MediaFingerprint> = emptyMap()
+    private var pendingAlbumWrite: PendingAlbumWrite? = null
+
+    private sealed interface PendingAlbumWrite {
+        val items: List<MediaItem>
+        val name: String
+        val consentGranted: Boolean
+        val title: String
+
+        data class Rename(
+            val bucketId: Long,
+            override val items: List<MediaItem>,
+            override val name: String,
+            override val consentGranted: Boolean,
+        ) : PendingAlbumWrite {
+            override val title: String get() = "重命名相册「$name」"
+        }
+
+        data class Move(
+            override val items: List<MediaItem>,
+            override val name: String,
+            override val consentGranted: Boolean,
+        ) : PendingAlbumWrite {
+            override val title: String get() = "移动 ${items.size} 项到「$name」"
+        }
+    }
 
     init {
         workScope.launch {
@@ -131,7 +159,11 @@ class GalleryViewModel(
         }
         return s.copy(
             privateSourceIds = hidden,
-            albums = AlbumGrouper.group(visible, s.albumSort),
+            albums = AlbumEditPolicy.mergePlaceholders(
+                AlbumGrouper.group(visible, s.albumSort),
+                s.customAlbums,
+                s.albumSort,
+            ),
             totalCount = visible.size,
             cleanup = if (s.cleanupLoaded) CleanupAdvisor.analyze(visible, cleanupFingerprints) else s.cleanup,
             locationAlbums = locations,
@@ -245,7 +277,11 @@ class GalleryViewModel(
                 } else {
                     val visible = items.filterNot { item -> item.id in it.privateSourceIds }
                     it.copy(
-                        albums = AlbumGrouper.group(visible, it.albumSort),
+                        albums = AlbumEditPolicy.mergePlaceholders(
+                            AlbumGrouper.group(visible, it.albumSort),
+                            it.customAlbums,
+                            it.albumSort,
+                        ),
                         albumsLoaded = true,
                         totalCount = visible.size,
                         allItems = items,
@@ -373,6 +409,210 @@ class GalleryViewModel(
         if (next == current) return
         _state.update { it.copy(pinnedOrder = next) }
         preferences.savePinnedOrder(next)
+    }
+
+    // ---------- 相册重命名 / 新建 / 移动 ----------
+
+    /** 新建一个空相册占位；后续在「移动」里选择该相册即可把媒体写入真实目录。 */
+    fun createAlbum(rawName: String) {
+        val name = rawName.trim()
+        val invalid = AlbumEditPolicy.validateName(name)
+        if (invalid != null) {
+            _state.update { it.copy(error = invalid) }
+            return
+        }
+        val s = _state.value
+        val exists = s.albums.any { it.name.equals(name, ignoreCase = true) || it.rawName.equals(name, ignoreCase = true) } ||
+            s.customAlbums.any { it.equals(name, ignoreCase = true) }
+        if (exists) {
+            _state.update { it.copy(error = "已存在同名相册「$name」") }
+            return
+        }
+        val next = s.customAlbums + name
+        preferences.saveCustomAlbums(next)
+        _state.update { st ->
+            val real = st.albums.filter { it.bucketId >= 0 }
+            st.copy(
+                customAlbums = next,
+                albums = AlbumEditPolicy.mergePlaceholders(real, next, st.albumSort),
+                message = "已新建相册「$name」，多选照片后点移动即可加入",
+            )
+        }
+    }
+
+    /** 重命名相册：真实相册走 MediaStore 写入，本地占位相册直接改名。 */
+    fun renameAlbum(bucketId: Long, rawName: String) {
+        val name = rawName.trim()
+        val invalid = AlbumEditPolicy.validateName(name)
+        if (invalid != null) {
+            _state.update { it.copy(error = invalid) }
+            return
+        }
+        val s = _state.value
+        val duplicate = s.albums.any {
+            it.bucketId != bucketId && (it.name.equals(name, ignoreCase = true) || it.rawName.equals(name, ignoreCase = true))
+        }
+        if (duplicate) {
+            _state.update { it.copy(error = "已存在同名相册「$name」") }
+            return
+        }
+        if (bucketId < 0) {
+            val oldName = s.albums.firstOrNull { it.bucketId == bucketId }?.name
+                ?: s.customAlbums.firstOrNull { AlbumEditPolicy.placeholderBucketId(it) == bucketId }
+                ?: s.customAlbums.firstOrNull { it.equals(name, ignoreCase = true) }
+            if (oldName == null) {
+                _state.update { it.copy(error = ERROR_ALBUM_WRITE) }
+                return
+            }
+            val next = s.customAlbums.map { if (it.equals(oldName, ignoreCase = true)) name else it }
+            preferences.saveCustomAlbums(next)
+            _state.update { st ->
+                val real = st.albums.filter { it.bucketId >= 0 }
+                st.copy(
+                    customAlbums = next,
+                    albums = AlbumEditPolicy.mergePlaceholders(real, next, st.albumSort),
+                    message = "已重命名为「$name」",
+                )
+            }
+            return
+        }
+        val items = s.visibleAllItems.filter { it.bucketId == bucketId }.ifEmpty {
+            if (s.albumOpen?.bucketId == bucketId) s.visibleAlbumItems else emptyList()
+        }
+        if (items.isEmpty()) {
+            _state.update { it.copy(error = "相册里没有可重命名的项目") }
+            return
+        }
+        executeAlbumWrite(PendingAlbumWrite.Rename(bucketId, items, name, consentGranted = false))
+    }
+
+    /** 把当前多选的媒体移动到已有或新建的相册（输入新名字会随写入创建目录）。 */
+    fun moveSelectedToAlbum(rawName: String) {
+        val name = rawName.trim()
+        val invalid = AlbumEditPolicy.validateName(name)
+        if (invalid != null) {
+            _state.update { it.copy(error = invalid) }
+            return
+        }
+        val s = _state.value
+        val selected = s.selectableItems.filter { it.id in s.selection.selected }
+        if (selected.isEmpty()) {
+            _state.update { it.copy(error = "请先选择要移动的项目") }
+            return
+        }
+        executeAlbumWrite(PendingAlbumWrite.Move(selected, name, consentGranted = false))
+    }
+
+    private fun executeAlbumWrite(op: PendingAlbumWrite) {
+        workScope.launch {
+            val result = runCatching {
+                when (op) {
+                    is PendingAlbumWrite.Rename -> repository.renameAlbum(op.items, op.name, op.consentGranted)
+                    is PendingAlbumWrite.Move -> repository.moveToAlbum(op.items, op.name, op.consentGranted)
+                }
+            }.getOrNull()
+            when (result) {
+                is AlbumWriteResult.Success -> {
+                    pendingAlbumWrite = null
+                    onAlbumWriteSuccess(op, result.updated)
+                }
+                is AlbumWriteResult.RequiresConsent -> {
+                    pendingAlbumWrite = op
+                    _state.update { it.copy(pendingWriteConsent = WriteConsent(result.uris, op.title)) }
+                }
+                is AlbumWriteResult.Unsupported -> {
+                    pendingAlbumWrite = null
+                    _state.update { it.copy(pendingWriteConsent = null, error = result.message) }
+                }
+                is AlbumWriteResult.Failed -> {
+                    pendingAlbumWrite = null
+                    _state.update { it.copy(pendingWriteConsent = null, error = result.message) }
+                }
+                null -> {
+                    pendingAlbumWrite = null
+                    _state.update { it.copy(pendingWriteConsent = null, error = ERROR_ALBUM_WRITE) }
+                }
+            }
+        }
+    }
+
+    private fun onAlbumWriteSuccess(op: PendingAlbumWrite, updated: Int) {
+        _state.update { s ->
+            val route = s.albumOpen
+            val nextRoute = if (op is PendingAlbumWrite.Rename && route?.bucketId == op.bucketId) {
+                route.copy(name = op.name)
+            } else {
+                route
+            }
+            val nextAlbums = if (op is PendingAlbumWrite.Rename) {
+                s.albums.map { album ->
+                    if (album.bucketId == op.bucketId) album.copy(name = op.name, rawName = op.name) else album
+                }
+            } else {
+                s.albums
+            }
+            s.copy(
+                pendingWriteConsent = null,
+                selection = if (op is PendingAlbumWrite.Move) s.selection.clear() else s.selection,
+                albumOpen = nextRoute,
+                albums = nextAlbums,
+                message = when (op) {
+                    is PendingAlbumWrite.Rename -> "已重命名为「${op.name}」"
+                    is PendingAlbumWrite.Move -> "已移动 $updated 项到「${op.name}」"
+                },
+            )
+        }
+        loadAlbums()
+        if (op is PendingAlbumWrite.Move) {
+            reloadPhotos()
+            val route = _state.value.albumOpen
+            if (route != null && !route.virtual) reloadAlbum(route)
+        }
+    }
+
+    /** 界面层清除已触发的授权请求，避免旋转后重复弹窗。 */
+    fun clearWriteConsent() {
+        _state.update { it.copy(pendingWriteConsent = null) }
+    }
+
+    /** 系统写入授权弹窗返回结果：同意后带授权重试挂起的相册写入。 */
+    fun onWriteConsentResult(granted: Boolean) {
+        val pending = pendingAlbumWrite
+        if (pending == null) {
+            _state.update { it.copy(pendingWriteConsent = null) }
+            return
+        }
+        if (!granted) {
+            pendingAlbumWrite = null
+            _state.update { it.copy(pendingWriteConsent = null, message = "已取消修改") }
+            return
+        }
+        val retry = when (pending) {
+            is PendingAlbumWrite.Rename -> pending.copy(consentGranted = true)
+            is PendingAlbumWrite.Move -> pending.copy(consentGranted = true)
+        }
+        executeAlbumWrite(retry)
+    }
+
+    private fun reloadAlbum(route: AlbumRoute) {
+        albumJob?.cancel()
+        _state.update { it.copy(albumItems = PagedItems(), albumLoading = true) }
+        albumJob = workScope.launch {
+            val page = runCatching {
+                repository.loadPage(
+                    MediaQuery(bucketId = route.bucketId, offset = 0, limit = MediaQuery.DEFAULT_PAGE_SIZE),
+                )
+            }.getOrNull()
+            _state.update { s ->
+                if (s.albumOpen?.bucketId != route.bucketId) {
+                    s
+                } else if (page == null) {
+                    s.copy(albumLoading = false, error = ERROR_LOAD_PHOTOS)
+                } else {
+                    s.copy(albumItems = PagedItems().append(page), albumLoading = false)
+                }
+            }
+        }
     }
 
     // ---------- 更多项目：最近删除 / 清理建议 / 地点 / 私密图集 ----------
@@ -667,7 +907,11 @@ class GalleryViewModel(
                 } else {
                     val visible = items.filterNot { item -> item.id in s.privateSourceIds }
                     s.copy(
-                        albums = AlbumGrouper.group(visible, s.albumSort),
+                        albums = AlbumEditPolicy.mergePlaceholders(
+                            AlbumGrouper.group(visible, s.albumSort),
+                            s.customAlbums,
+                            s.albumSort,
+                        ),
                         albumsLoaded = true,
                         totalCount = visible.size,
                         allItems = items,
@@ -705,7 +949,11 @@ class GalleryViewModel(
             val grouped = withContext(io) { LocationGrouper.group(visible, locations) }
             _state.update { s ->
                 s.copy(
-                    albums = AlbumGrouper.group(visible, s.albumSort),
+                    albums = AlbumEditPolicy.mergePlaceholders(
+                        AlbumGrouper.group(visible, s.albumSort),
+                        s.customAlbums,
+                        s.albumSort,
+                    ),
                     albumsLoaded = true,
                     totalCount = visible.size,
                     allItems = items,
@@ -1060,6 +1308,7 @@ class GalleryViewModel(
         const val ERROR_LOAD_PHOTOS = "读取相册失败，请稍后重试"
         const val ERROR_LOAD_MORE = "加载更多失败，请稍后重试"
         const val ERROR_LOAD_ALBUMS = "读取相册列表失败，请稍后重试"
+        const val ERROR_ALBUM_WRITE = "修改相册失败，请稍后重试"
         const val MSG_DELETE_UNSUPPORTED = "当前系统版本不支持应用内删除，请前往系统相册或文件管理删除"
         const val MSG_TRASH_RESTORE_FAILED = "恢复失败，请检查存储空间后重试"
         const val MSG_PRIVATE_RESTORE_FAILED = "移出失败，请检查存储空间后重试"

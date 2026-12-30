@@ -476,4 +476,45 @@ object GalleryIcons {
             lineTo(15f, 18.5f)
         }
     }
+
+    /** 加号：新建相册。 */
+    val Plus: ImageVector by lazy {
+        strokeIcon("Plus") {
+            moveTo(12f, 5f)
+            lineTo(12f, 19f)
+            moveTo(5f, 12f)
+            lineTo(19f, 12f)
+        }
+    }
+
+    /** 铅笔：重命名。 */
+    val Edit: ImageVector by lazy {
+        strokeIcon("Edit") {
+            moveTo(4.5f, 19.5f)
+            lineTo(5.2f, 15.3f)
+            lineTo(15.8f, 4.7f)
+            lineTo(19.3f, 8.2f)
+            lineTo(8.7f, 18.8f)
+            close()
+            moveTo(13.6f, 6.9f)
+            lineTo(17.1f, 10.4f)
+        }
+    }
+
+    /** 文件夹：移动到相册。 */
+    val Folder: ImageVector by lazy {
+        strokeIcon("Folder") {
+            moveTo(3.5f, 7f)
+            curveTo(3.5f, 6.2f, 4.2f, 5.5f, 5f, 5.5f)
+            lineTo(9.5f, 5.5f)
+            lineTo(11.3f, 7.5f)
+            lineTo(19f, 7.5f)
+            curveTo(19.8f, 7.5f, 20.5f, 8.2f, 20.5f, 9f)
+            lineTo(20.5f, 17f)
+            curveTo(20.5f, 17.8f, 19.8f, 18.5f, 19f, 18.5f)
+            lineTo(5f, 18.5f)
+            curveTo(4.2f, 18.5f, 3.5f, 17.8f, 3.5f, 17f)
+            close()
+        }
+    }
 }

@@ -99,6 +99,8 @@ fun AlbumsScreen(
     onOpenExtra: (ExtraScreen) -> Unit,
     onRefresh: () -> Unit,
     onSort: (AlbumSort) -> Unit,
+    onCreateAlbum: (String) -> Unit,
+    onRenameAlbum: (Long, String) -> Unit,
     partialAccess: Boolean,
     onManageAccess: () -> Unit,
     modifier: Modifier = Modifier,
@@ -106,6 +108,8 @@ fun AlbumsScreen(
     val palette = LocalGalleryPalette.current
     var sortMenuOpen by remember { mutableStateOf(false) }
     var reorderOpen by remember { mutableStateOf(false) }
+    var createOpen by remember { mutableStateOf(false) }
+    var renameTarget by remember { mutableStateOf<Album?>(null) }
     val widthDp = LocalConfiguration.current.screenWidthDp
     val albumColumns = AdaptiveLayout.albumColumns(widthDp)
     val albumSpan = BASE_CELLS / albumColumns
@@ -140,6 +144,13 @@ fun AlbumsScreen(
                     Text(text = text, style = MaterialTheme.typography.bodySmall, color = palette.muted)
                 }
             }
+            Spacer(Modifier.width(4.dp))
+            RoundIconButton(
+                icon = GalleryIcons.Plus,
+                contentDescription = "新建相册",
+                onClick = { createOpen = true },
+            )
+            Spacer(Modifier.width(4.dp))
             Box {
                 RoundIconButton(
                     icon = GalleryIcons.Sort,
@@ -210,6 +221,7 @@ fun AlbumsScreen(
                     onOpenVirtualAlbum = onOpenVirtualAlbum,
                     onOpenExtra = onOpenExtra,
                     onOpenReorder = { reorderOpen = true },
+                    onRenameAlbum = { renameTarget = it },
                 )
             }
         }
@@ -220,6 +232,40 @@ fun AlbumsScreen(
             order = state.pinnedOrder,
             onMove = onMovePinned,
             onDismiss = { reorderOpen = false },
+        )
+    }
+    if (createOpen) {
+        AlbumNameDialog(
+            title = "新建相册",
+            confirmLabel = "新建",
+            onConfirm = { name ->
+                createOpen = false
+                onCreateAlbum(name)
+            },
+            onDismiss = { createOpen = false },
+            isDuplicate = { name ->
+                state.albums.any { it.name.equals(name, ignoreCase = true) || it.rawName.equals(name, ignoreCase = true) } ||
+                    state.customAlbums.any { it.equals(name, ignoreCase = true) }
+            },
+        )
+    }
+    val target = renameTarget
+    if (target != null) {
+        AlbumNameDialog(
+            title = "重命名相册",
+            confirmLabel = "保存",
+            initialName = target.rawName.ifBlank { target.name },
+            onConfirm = { name ->
+                renameTarget = null
+                onRenameAlbum(target.bucketId, name)
+            },
+            onDismiss = { renameTarget = null },
+            isDuplicate = { name ->
+                state.albums.any {
+                    it.bucketId != target.bucketId &&
+                        (it.name.equals(name, ignoreCase = true) || it.rawName.equals(name, ignoreCase = true))
+                }
+            },
         )
     }
 }
@@ -233,6 +279,7 @@ private fun AlbumsContent(
     onOpenVirtualAlbum: (String, List<MediaItem>) -> Unit,
     onOpenExtra: (ExtraScreen) -> Unit,
     onOpenReorder: () -> Unit,
+    onRenameAlbum: (Album) -> Unit,
 ) {
     val palette = LocalGalleryPalette.current
     val albumColumns = (BASE_CELLS / albumSpan).coerceAtLeast(1)
@@ -387,6 +434,7 @@ private fun AlbumsContent(
                 AlbumCard(
                     album = album,
                     onClick = { onOpenAlbum(album) },
+                    onLongClick = { onRenameAlbum(album) },
                     modifier = Modifier.animateItem(
                         fadeInSpec = tween(durationMillis = 260, delayMillis = delay, easing = GalleryMotion.StandardEasing),
                         fadeOutSpec = tween(160),
@@ -907,8 +955,14 @@ private fun ReorderButton(up: Boolean, enabled: Boolean, onClick: () -> Unit) {
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun AlbumCard(album: Album, onClick: () -> Unit, modifier: Modifier = Modifier) {
+private fun AlbumCard(
+    album: Album,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val palette = LocalGalleryPalette.current
     val haptics = rememberHaptics()
     val interactionSource = remember { MutableInteractionSource() }
@@ -918,13 +972,17 @@ private fun AlbumCard(album: Album, onClick: () -> Unit, modifier: Modifier = Mo
         modifier = modifier
             .pressBounce(interactionSource, pressedScale = 0.96f)
             .clip(shape)
-            .clickable(
+            .combinedClickable(
                 interactionSource = interactionSource,
                 indication = ripple(color = palette.accent.copy(alpha = 0.18f)),
                 role = Role.Button,
                 onClick = {
                     haptics.tick()
                     onClick()
+                },
+                onLongClick = {
+                    haptics.longPress()
+                    onLongClick()
                 },
             )
             .semantics { contentDescription = "相册 ${album.name}，${album.itemCount} 项" },

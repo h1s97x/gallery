@@ -25,6 +25,7 @@ class MainActivity : FragmentActivity() {
                     trashStore = container.trashStore,
                     privateVault = container.privateVault,
                     vaultLockStore = container.vaultLockStore,
+                    fingerprintProvider = container.fingerprintProvider,
                 )
             }
         }

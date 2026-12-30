@@ -2,6 +2,8 @@ package com.zenkit.gallery.ui
 
 import com.zenkit.gallery.domain.GeoPoint
 import com.zenkit.gallery.domain.LocationProvider
+import com.zenkit.gallery.domain.MediaFingerprint
+import com.zenkit.gallery.domain.MediaFingerprintProvider
 import com.zenkit.gallery.domain.MediaItem
 import com.zenkit.gallery.domain.PrivateEntry
 import com.zenkit.gallery.domain.PrivateVault
@@ -74,6 +76,22 @@ private class FakeTrashStore : TrashStore {
         val result = restoreResult ?: entryIds.filter { id -> entries.any { it.id == id } }.toSet()
         entries.removeAll { it.id in result }
         return result
+    }
+}
+
+private class FakeFingerprintProvider(
+    private val result: Map<Long, MediaFingerprint>,
+    var fail: Boolean = false,
+) : MediaFingerprintProvider {
+    var calls = 0
+    var lastItems: List<MediaItem> = emptyList()
+
+    override suspend fun fingerprints(items: List<MediaItem>): Map<Long, MediaFingerprint> {
+        calls++
+        lastItems = items
+        if (fail) throw IllegalStateException("fingerprint boom")
+        val ids = items.map { it.id }.toSet()
+        return result.filterKeys { it in ids }
     }
 }
 
@@ -195,6 +213,7 @@ class GalleryViewModelRedesignTest {
         trash: TrashStore? = null,
         vault: PrivateVault? = null,
         vaultLock: VaultLockStore? = null,
+        fingerprints: MediaFingerprintProvider? = null,
         clockSec: () -> Long = { 1_000L },
         sdkInt: Int = 36,
     ): GalleryViewModel = GalleryViewModel(
@@ -204,6 +223,7 @@ class GalleryViewModelRedesignTest {
         trashStore = trash,
         privateVault = vault,
         vaultLockStore = vaultLock,
+        fingerprintProvider = fingerprints,
         clockSec = clockSec,
         sdkInt = sdkInt,
         io = Dispatchers.Unconfined,
@@ -1260,5 +1280,71 @@ class GalleryViewModelRedesignTest {
         val vm2 = newViewModel(repo, vaultLock = unconfiguredLock)
         vm2.unlockVaultWithBiometric()
         assertFalse(vm2.state.value.vaultConfigured)
+    }
+
+    @Test
+    fun cleanupLoadsFingerprintsByContentAndPrunesDeletedIds() = runTest {
+        val a1 = sampleItem(1, sizeBytes = 5000L, width = 300, height = 200, dateAddedSec = 10L)
+        val a2 = sampleItem(2, sizeBytes = 5000L, width = 300, height = 200, dateAddedSec = 20L)
+        val similarKeep = sampleItem(3, sizeBytes = 7000L, width = 4000, height = 3000, dateAddedSec = 30L)
+        val similarDrop = sampleItem(4, sizeBytes = 8000L, width = 2000, height = 1500, dateAddedSec = 40L)
+        val hidden = sampleItem(5, sizeBytes = 9000L, width = 100, height = 100, dateAddedSec = 50L)
+        val repo = FakeRepository(listOf(a1, a2, similarKeep, similarDrop, hidden))
+        val vault = FakePrivateVault().apply {
+            entries += PrivateEntry(
+                id = "p-5",
+                sourceId = 5L,
+                displayName = hidden.displayName,
+                mimeType = hidden.mimeType,
+                isVideo = false,
+                width = hidden.width,
+                height = hidden.height,
+                durationMs = 0L,
+                sizeBytes = hidden.sizeBytes,
+                addedAtSec = 100L,
+            )
+        }
+        val provider = FakeFingerprintProvider(
+            mapOf(
+                1L to MediaFingerprint(sha256 = "same", perceptualHash = 0L),
+                2L to MediaFingerprint(sha256 = "same", perceptualHash = 0L),
+                3L to MediaFingerprint(sha256 = "photo-3", perceptualHash = 0b01L),
+                4L to MediaFingerprint(sha256 = "photo-4", perceptualHash = 0b11L),
+                5L to MediaFingerprint(sha256 = "hidden", perceptualHash = 0L),
+            ),
+        )
+        val vm = newViewModel(repo, vault = vault, fingerprints = provider)
+        assertEquals(0, provider.calls)
+        vm.openExtra(ExtraScreen.CLEANUP)
+        assertEquals(1, provider.calls)
+        assertTrue(provider.lastItems.none { it.id == 5L }, "私密图集媒体不参与清理分析")
+        val cleanup = vm.state.value.cleanup
+        assertEquals(1, cleanup.duplicateGroups.size)
+        assertEquals(listOf(1L), cleanup.duplicateRemovable.map { it.id })
+        assertEquals(1, cleanup.similarGroups.size)
+        assertEquals(listOf(3L, 4L), cleanup.similarGroups.first().items.map { it.id })
+        assertEquals(listOf(4L), cleanup.similarRemovable.map { it.id })
+
+        vm.onDeleteConfirmed(setOf(4L))
+        assertTrue(vm.state.value.cleanup.similarGroups.isEmpty())
+        assertEquals(1, vm.state.value.cleanup.duplicateGroups.size)
+    }
+
+    @Test
+    fun cleanupFingerprintFailureFallsBackToLegacyGrouping() = runTest {
+        val a1 = sampleItem(1, sizeBytes = 5000L, dateAddedSec = 10L)
+        val a2 = sampleItem(2, sizeBytes = 5000L, dateAddedSec = 20L)
+        val repo = FakeRepository(listOf(a1, a2))
+        val provider = FakeFingerprintProvider(
+            mapOf(1L to MediaFingerprint(sha256 = "same"), 2L to MediaFingerprint(sha256 = "same")),
+            fail = true,
+        )
+        val vm = newViewModel(repo, fingerprints = provider)
+        vm.loadCleanup()
+        val state = vm.state.value
+        assertTrue(state.cleanupLoaded)
+        assertFalse(state.cleanupLoading)
+        assertEquals(listOf(1L), state.cleanup.duplicateRemovable.map { it.id })
+        assertTrue(state.cleanup.similarGroups.isEmpty())
     }
 }

@@ -78,4 +78,100 @@ class CleanupAdvisorTest {
         assertEquals(16_000L, result.duplicateReclaimableBytes)
         assertEquals(listOf(4L, 2L, 1L), result.duplicateRemovable.map { it.id })
     }
+
+    @Test
+    fun sha256GroupsOnlySameSizeAndSameContent() {
+        val a1 = sampleItem(1, sizeBytes = 5000L, dateAddedSec = 10L)
+        val a2 = sampleItem(2, sizeBytes = 5000L, dateAddedSec = 20L)
+        val other = sampleItem(3, sizeBytes = 5000L, dateAddedSec = 30L)
+        val b1 = sampleItem(4, sizeBytes = 9000L, dateAddedSec = 40L)
+        val b2 = sampleItem(5, sizeBytes = 9000L, dateAddedSec = 50L)
+        val fingerprints = mapOf(
+            1L to MediaFingerprint(sha256 = "hash-a"),
+            2L to MediaFingerprint(sha256 = "hash-a"),
+            3L to MediaFingerprint(sha256 = "hash-b"),
+            4L to MediaFingerprint(sha256 = "hash-b"),
+            5L to MediaFingerprint(sha256 = "hash-b"),
+        )
+        val result = CleanupAdvisor.analyze(listOf(a1, a2, other, b1, b2), fingerprints)
+        assertEquals(2, result.duplicateGroups.size)
+        val groupA = result.duplicateGroups.first { it.items.any { it.id == 1L } }
+        assertEquals(listOf(2L, 1L), groupA.items.map { it.id })
+        assertEquals(listOf(1L), groupA.removable.map { it.id })
+        val groupB = result.duplicateGroups.first { it.items.any { it.id == 4L } }
+        assertEquals(listOf(5L, 4L), groupB.items.map { it.id })
+    }
+
+    @Test
+    fun missingFingerprintsAreSkippedInsteadOfFallingBackToMetadata() {
+        val a = sampleItem(1, sizeBytes = 5000L)
+        val b = sampleItem(2, sizeBytes = 5000L)
+        val partial = CleanupAdvisor.analyze(
+            listOf(a, b),
+            mapOf(1L to MediaFingerprint(sha256 = "hash-a")),
+        )
+        assertEquals(emptyList(), partial.duplicateGroups)
+        val blank = CleanupAdvisor.analyze(
+            listOf(a, b),
+            mapOf(1L to MediaFingerprint(sha256 = " "), 2L to MediaFingerprint(sha256 = "hash-b")),
+        )
+        assertEquals(emptyList(), blank.duplicateGroups)
+    }
+
+    @Test
+    fun similarPhotosClusterAndKeepHighestResolution() {
+        val small = sampleItem(1, width = 100, height = 100, sizeBytes = 1000L, dateAddedSec = 400L)
+        val medium = sampleItem(2, width = 800, height = 600, sizeBytes = 2000L, dateAddedSec = 300L)
+        val best = sampleItem(3, width = 1200, height = 900, sizeBytes = 1500L, dateAddedSec = 100L)
+        val far = sampleItem(4, width = 4000, height = 3000, sizeBytes = 3000L, dateAddedSec = 500L)
+        val video = sampleItem(5, isVideo = true, width = 4000, height = 3000, sizeBytes = 4000L)
+        val fingerprints = mapOf(
+            1L to MediaFingerprint(perceptualHash = 0L),
+            2L to MediaFingerprint(perceptualHash = 0b11L),
+            3L to MediaFingerprint(perceptualHash = 0b1111L),
+            4L to MediaFingerprint(perceptualHash = 0xFFFFL),
+            5L to MediaFingerprint(perceptualHash = 0L),
+        )
+        val result = CleanupAdvisor.analyze(listOf(small, medium, best, far, video), fingerprints)
+        assertEquals(emptyList(), result.duplicateGroups)
+        assertEquals(1, result.similarGroups.size)
+        val group = result.similarGroups.first()
+        assertEquals(listOf(3L, 2L, 1L), group.items.map { it.id })
+        assertEquals(listOf(2L, 1L), group.removable.map { it.id })
+        assertEquals(3000L, group.reclaimableBytes)
+        assertEquals(3000L, result.similarReclaimableBytes)
+        assertEquals(listOf(2L, 1L), result.similarRemovable.map { it.id })
+    }
+
+    @Test
+    fun similarPhotosExcludeExactDuplicates() {
+        val a = sampleItem(1, sizeBytes = 5000L, dateAddedSec = 20L)
+        val b = sampleItem(2, sizeBytes = 5000L, dateAddedSec = 10L)
+        val fingerprints = mapOf(
+            1L to MediaFingerprint(sha256 = "same", perceptualHash = 0L),
+            2L to MediaFingerprint(sha256 = "same", perceptualHash = 0L),
+        )
+        val result = CleanupAdvisor.analyze(listOf(a, b), fingerprints)
+        assertEquals(1, result.duplicateGroups.size)
+        assertEquals(listOf(2L), result.duplicateRemovable.map { it.id })
+        assertEquals(emptyList(), result.similarGroups)
+    }
+
+    @Test
+    fun similarityThresholdControlsClusteringAndUnionIsTransitive() {
+        val a = sampleItem(1, width = 300, height = 200, sizeBytes = 1000L)
+        val b = sampleItem(2, width = 200, height = 200, sizeBytes = 1000L)
+        val c = sampleItem(3, width = 100, height = 100, sizeBytes = 1000L)
+        val fingerprints = mapOf(
+            1L to MediaFingerprint(perceptualHash = 0L),
+            2L to MediaFingerprint(perceptualHash = 0b1111L),
+            3L to MediaFingerprint(perceptualHash = 0b1111_1111L),
+        )
+        val items = listOf(a, b, c)
+        assertEquals(emptyList(), CleanupAdvisor.analyze(items, fingerprints, similarityThreshold = 3).similarGroups)
+        val grouped = CleanupAdvisor.analyze(items, fingerprints, similarityThreshold = 4)
+        assertEquals(1, grouped.similarGroups.size)
+        assertEquals(listOf(1L, 2L, 3L), grouped.similarGroups.first().items.map { it.id })
+        assertEquals(emptyList(), CleanupAdvisor.analyze(items, fingerprints, similarityThreshold = -1).similarGroups)
+    }
 }

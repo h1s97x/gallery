@@ -24,4 +24,7 @@ class AppContainer(context: Context) {
     val vaultLockStore: VaultLockStoreImpl by lazy {
         VaultLockStoreImpl(appContext)
     }
+    val fingerprintProvider: MediaFingerprintScanner by lazy {
+        MediaFingerprintScanner(appContext.contentResolver)
+    }
 }

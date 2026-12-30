@@ -16,6 +16,8 @@ import com.zenkit.gallery.domain.LocationAlbum
 import com.zenkit.gallery.domain.LocationGrouper
 import com.zenkit.gallery.domain.LocationProvider
 import com.zenkit.gallery.domain.MediaFilter
+import com.zenkit.gallery.domain.MediaFingerprint
+import com.zenkit.gallery.domain.MediaFingerprintProvider
 import com.zenkit.gallery.domain.MediaItem
 import com.zenkit.gallery.domain.MediaQuery
 import com.zenkit.gallery.domain.MediaRepository
@@ -54,6 +56,7 @@ class GalleryViewModel(
     private val trashStore: TrashStore? = null,
     private val privateVault: PrivateVault? = null,
     private val vaultLockStore: VaultLockStore? = null,
+    private val fingerprintProvider: MediaFingerprintProvider? = null,
     private val clockSec: () -> Long = { System.currentTimeMillis() / 1000L },
     private val sdkInt: Int = Build.VERSION.SDK_INT,
     private val io: CoroutineDispatcher = Dispatchers.IO,
@@ -80,6 +83,7 @@ class GalleryViewModel(
     private var photosJob: Job? = null
     private var albumJob: Job? = null
     private var albumsJob: Job? = null
+    private var cleanupFingerprints: Map<Long, MediaFingerprint> = emptyMap()
 
     init {
         workScope.launch {
@@ -129,7 +133,7 @@ class GalleryViewModel(
             privateSourceIds = hidden,
             albums = AlbumGrouper.group(visible, s.albumSort),
             totalCount = visible.size,
-            cleanup = if (s.cleanupLoaded) CleanupAdvisor.analyze(visible) else s.cleanup,
+            cleanup = if (s.cleanupLoaded) CleanupAdvisor.analyze(visible, cleanupFingerprints) else s.cleanup,
             locationAlbums = locations,
         )
     }
@@ -245,7 +249,7 @@ class GalleryViewModel(
                         albumsLoaded = true,
                         totalCount = visible.size,
                         allItems = items,
-                        cleanup = if (it.cleanupLoaded) CleanupAdvisor.analyze(visible) else it.cleanup,
+                        cleanup = if (it.cleanupLoaded) CleanupAdvisor.analyze(visible, cleanupFingerprints) else it.cleanup,
                     )
                 }
             }
@@ -652,6 +656,11 @@ class GalleryViewModel(
         _state.update { it.copy(cleanupLoading = true) }
         workScope.launch {
             val items = runCatching { repository.loadAllForAlbums() }.getOrNull()
+            if (items != null) {
+                val hidden = _state.value.privateSourceIds
+                val visible = items.filterNot { item -> item.id in hidden }
+                cleanupFingerprints = computeFingerprints(visible)
+            }
             _state.update { s ->
                 if (items == null) {
                     s.copy(cleanupLoading = false, cleanupLoaded = true, error = s.error ?: ERROR_LOAD_ALBUMS)
@@ -662,13 +671,18 @@ class GalleryViewModel(
                         albumsLoaded = true,
                         totalCount = visible.size,
                         allItems = items,
-                        cleanup = CleanupAdvisor.analyze(visible),
+                        cleanup = CleanupAdvisor.analyze(visible, cleanupFingerprints),
                         cleanupLoaded = true,
                         cleanupLoading = false,
                     )
                 }
             }
         }
+    }
+
+    private suspend fun computeFingerprints(items: List<MediaItem>): Map<Long, MediaFingerprint> {
+        val provider = fingerprintProvider ?: return emptyMap()
+        return runCatching { provider.fingerprints(items) }.getOrNull().orEmpty()
     }
 
     // ----- 地点 -----
@@ -964,6 +978,7 @@ class GalleryViewModel(
 
     fun onDeleteConfirmed(ids: Set<Long>) {
         if (ids.isEmpty()) return
+        cleanupFingerprints = cleanupFingerprints - ids
         repository.removeFavorites(ids)
         val favorites = repository.favorites.value
         _state.update { s ->
@@ -977,7 +992,10 @@ class GalleryViewModel(
                 selection = s.selection.remove(ids),
                 favorites = favorites,
                 cleanup = if (s.cleanupLoaded) {
-                    CleanupAdvisor.analyze(remainingAll.filterNot { it.id in s.privateSourceIds })
+                    CleanupAdvisor.analyze(
+                        remainingAll.filterNot { it.id in s.privateSourceIds },
+                        cleanupFingerprints,
+                    )
                 } else {
                     s.cleanup
                 },

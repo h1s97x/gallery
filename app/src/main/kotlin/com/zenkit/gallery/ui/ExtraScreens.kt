@@ -57,6 +57,7 @@ import com.zenkit.gallery.domain.DuplicateGroup
 import com.zenkit.gallery.domain.LocationAlbum
 import com.zenkit.gallery.domain.MediaFormatter
 import com.zenkit.gallery.domain.MediaItem
+import com.zenkit.gallery.domain.SimilarGroup
 import com.zenkit.gallery.domain.TrashEntry
 import com.zenkit.gallery.domain.TrashPolicy
 import com.zenkit.gallery.ui.components.EmptyState
@@ -486,7 +487,7 @@ fun CleanupScreen(
     val loadingFirst = state.cleanupLoading && !state.cleanupLoaded
     val tabItems: List<MediaItem> = when (state.cleanupTab) {
         CleanupTab.BIG_FILES -> cleanup.bigFiles
-        CleanupTab.DUPLICATES -> cleanup.duplicateRemovable
+        CleanupTab.DUPLICATES -> cleanup.duplicateRemovable + cleanup.similarRemovable
         CleanupTab.SCREENSHOTS -> cleanup.screenshots
     }
     val selectableIds = tabItems.map { it.id }
@@ -494,9 +495,10 @@ fun CleanupScreen(
     val allSelected = selectableIds.isNotEmpty() && selectedCount == selectableIds.size
     val subtitle = when {
         loadingFirst -> "正在分析…"
-        !state.cleanupLoaded -> "大文件、重复项与截图"
+        !state.cleanupLoaded -> "大文件、重复项、相似照片与截图"
         else -> {
-            val count = cleanup.bigFiles.size + cleanup.duplicateRemovable.size + cleanup.screenshots.size
+            val count = cleanup.bigFiles.size + cleanup.duplicateRemovable.size +
+                cleanup.similarRemovable.size + cleanup.screenshots.size
             if (count == 0) "没有发现可清理的内容" else "共 $count 项可清理"
         }
     }
@@ -546,7 +548,7 @@ fun CleanupScreen(
         }
         Box(modifier = Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
             when {
-                loadingFirst -> LoadingBlock("正在分析大文件与重复项…")
+                loadingFirst -> LoadingBlock("正在读取指纹并分析重复项与相似照片…")
                 state.cleanupTab == CleanupTab.BIG_FILES -> {
                     if (cleanup.bigFiles.isEmpty()) {
                         EmptyState(
@@ -572,11 +574,11 @@ fun CleanupScreen(
                     }
                 }
                 state.cleanupTab == CleanupTab.DUPLICATES -> {
-                    if (cleanup.duplicateGroups.isEmpty()) {
+                    if (cleanup.duplicateGroups.isEmpty() && cleanup.similarGroups.isEmpty()) {
                         EmptyState(
                             icon = GalleryIcons.Clean,
                             title = "没有重复项",
-                            description = "大小、分辨率和时长完全相同的照片或视频会归为一组，保留最新的一项",
+                            description = "内容完全相同的文件会归为一组并保留最新的一项；画面相似的照片会归为一组并保留分辨率最高的一项",
                             modifier = Modifier.padding(bottom = 60.dp),
                         )
                     } else {
@@ -590,6 +592,20 @@ fun CleanupScreen(
                                     DuplicateHeader(group)
                                 }
                                 items(group.items, key = { "dup-${group.signature}-${it.id}" }) { item ->
+                                    val keep = item.id == group.items.first().id
+                                    CleanupMediaRow(
+                                        item = item,
+                                        selected = !keep && state.selection.isSelected(item.id),
+                                        keepLabel = keep,
+                                        onClick = { if (!keep) onToggleSelect(item) },
+                                    )
+                                }
+                            }
+                            cleanup.similarGroups.forEach { group ->
+                                item(key = "similar-${group.items.first().id}") {
+                                    SimilarHeader(group)
+                                }
+                                items(group.items, key = { "sim-${group.items.first().id}-${it.id}" }) { item ->
                                     val keep = item.id == group.items.first().id
                                     CleanupMediaRow(
                                         item = item,
@@ -634,7 +650,7 @@ fun CleanupScreen(
 private fun tabCount(cleanup: com.zenkit.gallery.domain.CleanupSuggestions, tab: CleanupTab): Int =
     when (tab) {
         CleanupTab.BIG_FILES -> cleanup.bigFiles.size
-        CleanupTab.DUPLICATES -> cleanup.duplicateRemovable.size
+        CleanupTab.DUPLICATES -> cleanup.duplicateRemovable.size + cleanup.similarRemovable.size
         CleanupTab.SCREENSHOTS -> cleanup.screenshots.size
     }
 
@@ -655,6 +671,29 @@ private fun DuplicateHeader(group: DuplicateGroup) {
         )
         Text(
             text = "可释放 ${MediaFormatter.formatSize(group.reclaimableBytes)}",
+            style = MaterialTheme.typography.bodySmall,
+            color = palette.muted,
+        )
+    }
+}
+
+@Composable
+private fun SimilarHeader(group: SimilarGroup) {
+    val palette = LocalGalleryPalette.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 8.dp, bottom = 2.dp, start = 4.dp, end = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = "相似照片 · ${group.items.size} 项",
+            style = MaterialTheme.typography.titleSmall,
+            color = palette.text,
+            modifier = Modifier.weight(1f),
+        )
+        Text(
+            text = "保留分辨率最高 · 可释放 ${MediaFormatter.formatSize(group.reclaimableBytes)}",
             style = MaterialTheme.typography.bodySmall,
             color = palette.muted,
         )

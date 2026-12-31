@@ -2,6 +2,12 @@
 
 > 记录尚未完成、被降级或明确不做的事项；已实现的功能见 `README.md`，变更见 `CHANGELOG.md`。
 
+## 0.0.6（CI 与覆盖率铺设）
+
+- **已完成**：CNB `.cnb.yml` 增加 `main.pull_request` 的 `pull-request-check`，与 `main.push` 的 `build-and-test` 均运行 `testDebugUnitTest`、`assembleDebug`、`ktlintCheck`、`koverXmlReportDebug`、`koverVerifyDebug`；`sync-to-github` 仍只在 `main.push` 执行。`app/build.gradle.kts` 增加 Kover debug 变体验证规则（行覆盖率最低 20%）；README 增加「CI 与覆盖率」说明，`docs/ENGINEERING.md` 更新到当前基线。
+- **静态验证**：JVM 单测 247 个全过（38 个测试类），`:app:testDebugUnitTest`、`:app:assembleDebug`、`:app:ktlintCheck`、`:app:koverXmlReportDebug`、`:app:koverVerifyDebug` 均通过；覆盖率（debug 变体，JVM 单测）：行 20.85%（1782 / 8548）、指令 19.61%（18110 / 92350）、分支 21.63%（1023 / 4730）、方法 29.58%（341 / 1153）、类 42.48%（113 / 266）；版本号 `0.0.6`（`VERSION_CODE=6`），未申请 `INTERNET` 权限，未引入新运行时依赖或第三方 SDK。
+- **未验证**：CNB 远端的 `main.push` 构建、`pull_request` 触发、Docker 构建 / Gradle 缓存与 GitHub 同步未在本机实测，仅验证了 `.cnb.yml` YAML 结构与本地等效 Gradle 命令。
+
 ## 0.0.5（相册管理 / 本地搜索与日期定位 / GIF 与动态照片）
 
 - **已完成（竞品调研剩余 P1 纯代码项，已独立提交）**：
@@ -98,4 +104,4 @@
 - **视频**：基于系统 `VideoView` + 捕获的 `MediaPlayer`，已支持播放 / 暂停、拖动进度、0.5×–2.0× 倍速、静音切换与循环播放，以及 0.0.4 新增的双击左 / 右快退快进 10 秒、左半竖滑调窗口亮度、右半竖滑调音量（新增项仅 JVM 单测与构建覆盖，未实测）；不支持自动循环以外的播放列表能力，无视频缩略图帧抽取以外的编辑能力；手势与翻页 / 控件点击的冲突及窗口亮度恢复待真机验证。
 - **相册管理**：0.0.5 已实现相册重命名 / 新建占位空相册 / 移动（Android 11+ 系统写入确认，旧系统提示不支持，尚未真机验证）；相册复制与在 Android 10 及以下写入相册仍不支持；应用内最近删除见 0.0.3。搜索与日期定位仅基于已加载媒体元数据，未解析 EXIF 地点名。
 - **界面**：仅简体中文；未做桌面小组件；平板 / 折叠屏自适应列数与桌面长按快捷方式已实现但未在大屏设备 / 桌面验证；无障碍语义已补充但 TalkBack 逐项朗读未测。
-- **工程与发布**：无 release / AAB 构建与签名配置；仓库已配置 `origin`（CNB，Private），本地 `main` 已推送；CNB 流水线 `build-and-test` 与 `sync-to-github` 已配置。
+- **工程与发布**：无 release / AAB 构建与签名配置；仓库已配置 `origin`（CNB，Private），本地 `main` 已推送；CNB 流水线已配置 `main.push`（`build-and-test` / `sync-to-github`）与 `main.pull_request`（`pull-request-check`），并启用 Kover 行覆盖率 20% 门槛。
